@@ -12,13 +12,12 @@ export const MAX_BYTES = 80 * 1024 * 1024;
 export const MAX_TRIANGLES = 120_000;
 export const UNITS = { mm: 0.001, cm: 0.01, in: 0.0254, m: 1 };
 
-// Sample files on a CORS-friendly CDN (three.js example models).
-const GH = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/models';
+// Sample files bundled in assets/samples (from the three.js examples; see vendor/NOTICE.md).
+const GH = new URL('../../assets/samples', import.meta.url).href;
 export const SAMPLES = [
-  { name: 'Slotted disk (STL)', url: `${GH}/stl/ascii/slotted_disk.stl` },
-  { name: 'Robot head pan (STL)', url: `${GH}/stl/binary/pr2_head_pan.stl` },
-  { name: 'Cube gears (3MF)', url: `${GH}/3mf/cube_gears.3mf` },
-  { name: 'Lucy statue, 100k tris (PLY)', url: `${GH}/ply/binary/Lucy100k.ply` },
+  { name: 'Slotted disk (STL)', url: `${GH}/slotted_disk.stl` },
+  { name: 'Robot head pan (STL)', url: `${GH}/pr2_head_pan.stl` },
+  { name: 'Cube gears (3MF)', url: `${GH}/cube_gears.3mf` },
 ];
 
 export function formatOf(name, bytes) {

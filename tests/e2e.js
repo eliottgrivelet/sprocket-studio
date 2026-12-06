@@ -125,7 +125,7 @@ await step('C++ editor: type a sketch, live lint', async () => {
 });
 await step('simulate: serial output + pins', async () => {
   await click('.modes button', 'SIMULATE', { wait: 300 });
-  await until(() => $('.serial')?.textContent.includes('hello'), 45000, 'serial hello').catch((e) => { throw new Error(`${e.message}; serial=${JSON.stringify($('.serial')?.textContent)} mode=${$('.modes .on, .modes button.active')?.textContent} toast=${$('.toast')?.textContent}`); });
+  await until(() => $('.serial')?.textContent.includes('hello'), 45000, 'serial hello').catch(async (e) => { throw new Error(`${e.message}; serial=${JSON.stringify($('.serial')?.textContent)} mode=${$('.modes .on, .modes button.active')?.textContent} toast=${$('.toast')?.textContent} vis=${document.visibilityState} rafPerSec=${await new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })} pins=${$$('.pins tr').length}`); });
   await until(() => $$('.pins tr').length >= 1, 3000, 'pin table');
   return $('.serial').textContent.slice(0, 80).replace(/\n/g, ' ⏎ ');
 });

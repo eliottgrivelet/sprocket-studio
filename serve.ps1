@@ -22,7 +22,8 @@ $mime = @{
   '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'; '.css' = 'text/css; charset=utf-8'
   '.json' = 'application/json'; '.svg' = 'image/svg+xml'; '.png' = 'image/png'; '.jpg' = 'image/jpeg'
   '.ico' = 'image/x-icon'; '.wasm' = 'application/wasm'; '.md' = 'text/markdown; charset=utf-8'
-  '.stl' = 'model/stl'; '.3mf' = 'model/3mf'
+  '.stl' = 'model/stl'; '.3mf' = 'model/3mf'; '.woff2' = 'font/woff2'; '.mp3' = 'audio/mpeg'; '.ogg' = 'audio/ogg'
+  '.wav' = 'audio/wav'; '.cur' = 'image/x-icon'
 }
 
 function Get-Token {

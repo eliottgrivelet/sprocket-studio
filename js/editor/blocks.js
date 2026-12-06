@@ -5,7 +5,7 @@
 import { CATALOG } from './catalog.js';
 import { boardOf } from './electronics.js';
 
-const BASE = 'https://cdn.jsdelivr.net/npm/blockly@11.2.1/';
+const BASE = new URL('../../vendor/blockly/', import.meta.url).href; // Blockly 11.2.1, vendored
 let loading = null;
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error(`Couldn't load ${src}`)); document.head.append(s); });
