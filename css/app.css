@@ -392,3 +392,18 @@ h2.h3 { font-size: 1.17em; }
 .tour-card h2 { margin: 0; font-size: 17px; }
 .tour-card p { margin: 0; color: var(--text-2); line-height: 1.5; }
 .tour-card .row { flex-wrap: wrap; margin-top: 4px; }
+
+/* ---------- reports + moderation ---------- */
+.report-form { display: flex; flex-direction: column; gap: 10px; }
+.report-form fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.report-form .reason { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.report-form .reason:has(input:checked) { border-color: var(--accent); }
+.report-form .reason input { margin-top: 3px; accent-color: var(--accent); }
+.report-form .reason > span { display: flex; flex-direction: column; gap: 2px; }
+.card .flag { color: var(--text-2); }
+.modq { display: flex; flex-direction: column; gap: 12px; }
+.modq .item { display: grid; grid-template-columns: 120px 1fr auto; gap: 14px; align-items: start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.modq .item img, .modq .item .noimg { width: 120px; height: 90px; object-fit: cover; border-radius: 10px; background: var(--panel-2); }
+.modq .item ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); }
+.modq .item .acts { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 640px) { .modq .item { grid-template-columns: 1fr; } }

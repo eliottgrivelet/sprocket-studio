@@ -49,8 +49,12 @@ export default function account({ app }) {
     } catch (ex) { toast(ex.message, 'error', 6000); delBtn.disabled = false; delBtn.textContent = 'Delete my account'; }
   };
 
+  const modSlot = h('div');
+  P.isModerator().then((yes) => { if (yes) modSlot.append(h('section', { class: 'panel-sec' }, h('h2', null, 'Moderation'), h('a', { class: 'btn', href: '#/moderation' }, 'Open reports'))); }).catch(() => {});
+
   app.append(nav('/account'), h('main', { class: 'page narrow' },
     h('h1', null, 'Account'),
+    modSlot,
     h('section', { class: 'panel-sec' },
       h('h2', null, 'Profile'),
       h('p', { class: 'muted' }, `Signed in as ${u.email}.`),

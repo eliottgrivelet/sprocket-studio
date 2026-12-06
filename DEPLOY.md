@@ -127,3 +127,16 @@ bash tests/run-all.sh             # every suite in headless Edge/Chrome
 Suites: `run` (simulator, interpreter, blocks), `e2e` (the app in local mode),
 `functions` (the Pages Functions), `schema` (every database rule, on real Postgres),
 `cloud` (the app's hosted mode end to end against that database).
+
+## Reports and moderation
+
+Signed-in users can report a community or shared build (⚑ on a card, or ⋯ → Report in the viewer).
+
+1. **Make yourself a moderator.** In Supabase → SQL Editor, run (with your account's email):
+   `insert into public.moderators (user_id) select id from auth.users where email = 'you@example.com' on conflict do nothing;`
+2. Open **https://sprocket-studio.com/#/moderation** (also linked from your Account page) to see open reports.
+   - **Hide** unpublishes the build, turns off its share links and blocks copies; the maker keeps it but can't republish.
+   - **Restore** lifts that. **Dismiss** closes the reports without changing anything.
+3. **Email alerts (optional).** Run `supabase/report-email.sql`, then store a Resend *sending* key once:
+   `select vault.create_secret('re_...', 'resend_api_key');`
+   You'll get one email at hello@ the first time a build is reported (at most 30 an hour).

@@ -4,6 +4,7 @@ import { currentUser } from '../data/db.js';
 import { importAssets, exportAssets } from '../data/assets.js';
 import * as P from '../data/projects.js';
 import { navigate } from '../router.js';
+import { reportBuild } from '../ui/report.js';
 
 export default function dashboard({ app, tab = 'mine', query }) {
   const u = currentUser();
@@ -165,11 +166,12 @@ export default function dashboard({ app, tab = 'mine', query }) {
       try { row = await P.fork(p.id); } catch (e) { toast(e.message, 'error'); return; }
       toast('Copied to your workshop'); navigate(`/project/${row.id}`);
     } }, 'Build your own');
+    const flagBtn = mine ? null : h('button', { class: 'btn sm ghost flag', title: 'Report this build', 'aria-label': `Report ${p.title}`, onclick: () => reportBuild(p) }, '⚑');
     return h('div', { class: 'card' }, thumb(p, view),
       h('div', { class: 'body' }, h('div', { class: 'title', title: p.title }, p.title),
         h('div', { class: 'meta' }, `by ${mine ? 'You' : p.author_name || 'a maker'} · ${timeAgo(p.published_at)}`),
         p.description ? h('div', { class: 'tiny' }, p.description) : null),
-      h('div', { class: 'actions' }, h('button', { class: 'btn sm primary', onclick: view }, mine ? 'Open' : 'View'), forkBtn, h('span', { class: 'grow' }), likeBtn));
+      h('div', { class: 'actions' }, h('button', { class: 'btn sm primary', onclick: view }, mine ? 'Open' : 'View'), forkBtn, h('span', { class: 'grow' }), flagBtn, likeBtn));
   }
 
   render();

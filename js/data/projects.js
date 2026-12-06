@@ -3,7 +3,8 @@
 //   projects-local.js  this browser only (localStorage), used for local dev and tests
 // Functions: listMine, getProject, createProject, updateProject, deleteProject,
 //   markCompleted, reopen, publish, unpublish, listCommunity, myLikes, like, unlike,
-//   fork, getOrCreateShareToken, getSharedProject, importProject
+//   fork, getOrCreateShareToken, getSharedProject, importProject,
+//   reportProject, isModerator, moderationQueue, moderateProject (reports + moderation)
 
 import { enabled as cloud } from './cloud.js';
 import * as local from './projects-local.js';
@@ -29,6 +30,10 @@ export const unlike = wrap('unlike');
 export const fork = wrap('fork');
 export const getOrCreateShareToken = wrap('getOrCreateShareToken');
 export const getSharedProject = wrap('getSharedProject');
+export const reportProject = wrap('reportProject');
+export const isModerator = wrap('isModerator');
+export const moderationQueue = wrap('moderationQueue');
+export const moderateProject = wrap('moderateProject');
 
 export async function importProject(json) {
   const data = typeof json === 'string' ? JSON.parse(json) : json;

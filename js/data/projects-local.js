@@ -7,7 +7,7 @@
 import { table, setTable, commit, uuid, now, currentUser, randomToken } from './db.js';
 
 export const COLUMNS = ['id', 'user_id', 'title', 'description', 'status', 'thumbnail', 'created_at', 'updated_at',
-  'completed_at', 'is_public', 'published_at', 'author_name', 'likes_count', 'forked_from'];
+  'completed_at', 'is_public', 'published_at', 'author_name', 'likes_count', 'forked_from', 'hidden_at'];
 
 export const EMPTY_CONTENT = () => ({ version: '1.1', objects: [] });
 
@@ -21,7 +21,7 @@ const pick = (row) => Object.fromEntries(COLUMNS.map((c) => [c, row[c] ?? null])
 const clone = (x) => (x == null ? x : structuredClone(x));
 
 // RLS: you can read a row if it's yours or it's public.
-function canRead(row, u) { return row.is_public || (u && row.user_id === u.id); }
+function canRead(row, u) { return row.is_public || (u && row.user_id === u.id) || isModerator(); }
 function owned(id) {
   const u = requireUser();
   const row = table('projects').find((p) => p.id === id);
@@ -57,10 +57,12 @@ export function createProject({ title, description, content } = {}, asUser) {
   return clone(row);
 }
 
+const HIDDEN_MSG = "A moderator hid this build, so it can't be published. If you think that's a mistake, email hello@sprocket-studio.com.";
 const WRITABLE = new Set(['title', 'description', 'content', 'status', 'thumbnail', 'completed_at', 'is_public']);
 
 export function updateProject(id, patch) {
   const row = owned(id);
+  if (patch.is_public && row.hidden_at) throw new Error(HIDDEN_MSG);
   for (const [k, v] of Object.entries(patch)) if (WRITABLE.has(k)) row[k] = v;
   if ('is_public' in patch) {
     row.published_at = patch.is_public ? (row.published_at || now()) : null;
@@ -76,6 +78,7 @@ export function deleteProject(id) {
   setTable('projects', table('projects').filter((p) => p.id !== id));
   setTable('project_likes', table('project_likes').filter((l) => l.project_id !== id));
   setTable('project_shares', table('project_shares').filter((s) => s.project_id !== id));
+  setTable('project_reports', table('project_reports').filter((r) => r.project_id !== id));
   commit();
 }
 
@@ -148,12 +151,12 @@ export function getSharedProject(tok) {
   const s = table('project_shares').find((x) => x.token === tok);
   if (!s) return null;
   const p = table('projects').find((x) => x.id === s.project_id);
-  return p ? clone(p) : null;
+  return p && (!p.hidden_at || p.user_id === currentUser()?.id) ? clone(p) : null;
 }
 function getSharedRaw(id) {
   // Allows forking a private project you reached through a share link.
   const shared = table('project_shares').some((s) => s.project_id === id);
-  return shared ? clone(table('projects').find((p) => p.id === id)) : null;
+  return shared && !table('projects').find((p) => p.id === id)?.hidden_at ? clone(table('projects').find((p) => p.id === id)) : null;
 }
 
 export function importProject(json) {
@@ -162,4 +165,53 @@ export function importProject(json) {
     : Array.isArray(data.objects) ? data : null;
   if (!content) throw new Error("That file isn't a robot project.");
   return createProject({ title: data.title || content.name || 'Imported robot', description: data.description || '', content });
+}
+
+// ---------------------------------------------------------------- reports + moderation
+// Mirrors report_project / is_moderator / moderation_queue / moderate_project in schema.sql.
+// Locally, moderators are the user ids in the "moderators" table (tests add them directly).
+const REASONS = ['inappropriate', 'spam', 'copyright', 'other'];
+export function reportProject(projectId, reason, details) {
+  const u = currentUser();
+  if (!u) throw new Error('Log in to report a build.');
+  if (!REASONS.includes(reason)) throw new Error('Pick a reason.');
+  const p = table('projects').find((x) => x.id === projectId);
+  if (!p || !(p.is_public || table('project_shares').some((s) => s.project_id === projectId))) throw new Error("Couldn't find that build.");
+  const reports = table('project_reports');
+  if (reports.some((r) => r.project_id === projectId && r.reporter_id === u.id && !r.resolved_at)) return;
+  const dayAgo = new Date(Date.now() - 864e5).toISOString();
+  if (reports.filter((r) => r.reporter_id === u.id && r.created_at > dayAgo).length >= 20) {
+    throw new Error("You've sent a lot of reports today. Email hello@sprocket-studio.com if something urgent needs attention.");
+  }
+  reports.push({ id: uuid(), project_id: projectId, reporter_id: u.id, reason, details: (details || '').trim().slice(0, 1000) || null, created_at: now(), resolved_at: null, resolution: null });
+  commit();
+}
+export function isModerator() {
+  const u = currentUser();
+  return !!u && table('moderators').some((m) => m.user_id === u.id);
+}
+function requireModerator() { if (!isModerator()) throw new Error('Moderators only.'); }
+export function moderationQueue() {
+  requireModerator();
+  const open = table('project_reports').filter((r) => !r.resolved_at).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const by = new Map();
+  for (const r of open) {
+    const p = table('projects').find((x) => x.id === r.project_id);
+    if (!p) continue;
+    if (!by.has(p.id)) by.set(p.id, { project_id: p.id, title: p.title, author_name: p.author_name, owner_id: p.user_id, is_public: p.is_public, hidden_at: p.hidden_at || null, thumbnail: p.thumbnail, reports: 0, reasons: [], details: [], first_reported: r.created_at });
+    const q = by.get(p.id);
+    q.reports++; if (!q.reasons.includes(r.reason)) q.reasons.push(r.reason); if (r.details) q.details.push(r.details);
+  }
+  return [...by.values()];
+}
+export function moderateProject(projectId, action) {
+  requireModerator();
+  if (!['hide', 'restore', 'dismiss'].includes(action)) throw new Error('Unknown action.');
+  const p = table('projects').find((x) => x.id === projectId);
+  if (p && action === 'hide') Object.assign(p, { hidden_at: now(), is_public: false, published_at: null });
+  if (p && action === 'restore') p.hidden_at = null;
+  for (const r of table('project_reports')) {
+    if (r.project_id === projectId && !r.resolved_at) Object.assign(r, { resolved_at: now(), resolution: action === 'hide' ? 'hidden' : 'dismissed' });
+  }
+  commit();
 }

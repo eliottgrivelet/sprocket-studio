@@ -28,7 +28,7 @@ const IR_BUTTONS = [['', 0], ['▲', 0x18], ['', 0], ['◀', 0x08], ['OK', 0x1C]
 const IR_KEYS = { ArrowUp: 0x18, ArrowDown: 0x52, ArrowLeft: 0x08, ArrowRight: 0x5A, Enter: 0x1C,
   1: 0x45, 2: 0x46, 3: 0x47, 4: 0x44, 5: 0x40, 6: 0x43, 7: 0x07, 8: 0x15, 9: 0x09, 0: 0x19, '*': 0x16, '#': 0x0D };
 
-export async function mountEditor(root, { project, readOnly = false, save, onExit, onFork, authorLine }) {
+export async function mountEditor(root, { project, readOnly = false, save, onExit, onFork, onReport, authorLine }) {
   // ------------------------------------------------------------------ state
   const content = structuredClone(project.content || { version: '1.1', objects: [] });
   content.version = '1.1';
@@ -76,6 +76,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     'sep',
     { label: 'Take the tour', onClick: () => { tour = editorTour((sel) => shell.querySelector(sel)); } },
     { label: 'Keyboard shortcuts', onClick: () => toast('W move · E rotate · F frame · Del delete · Ctrl+D duplicate · Ctrl+Z/Y undo/redo · Shift-click multi-select', 'info', 7000) },
+    readOnly && onReport ? 'sep' : null,
+    readOnly && onReport ? { label: '⚑ Report this build', onClick: () => onReport() } : null,
   ]);
 
   // narrow screens: the side panels are drawers opened from these buttons

@@ -52,12 +52,23 @@ create table if not exists public.projects (
   forked_from uuid references public.projects (id) on delete set null,
   constraint content_size check (pg_column_size(content) <= 5000000)
 );
+-- set by a moderator (moderate_project): a hidden build can't be public, shared or copied
+alter table public.projects add column if not exists hidden_at timestamptz;
 create index if not exists projects_user_idx on public.projects (user_id, updated_at desc);
 create index if not exists projects_public_idx on public.projects (likes_count desc, published_at desc) where is_public;
 alter table public.projects enable row level security;
 
+create table if not exists public.moderators (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  added_at timestamptz not null default now()
+);
+create or replace function public.is_moderator() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.moderators where user_id = auth.uid());
+$$;
+-- moderators can open any build (to check reports, including hidden or link-shared ones)
 drop policy if exists "read own or public projects" on public.projects;
-create policy "read own or public projects" on public.projects for select using (is_public or (select auth.uid()) = user_id);
+create policy "read own or public projects" on public.projects for select using (is_public or (select auth.uid()) = user_id or (select public.is_moderator()));
 drop policy if exists "insert own projects" on public.projects;
 create policy "insert own projects" on public.projects for insert with check ((select auth.uid()) = user_id);
 drop policy if exists "update own projects" on public.projects;
@@ -74,10 +85,15 @@ begin
   if tg_op = 'INSERT' then
     new.created_at := now();
     new.likes_count := 0;
+    new.hidden_at := null;
     new.published_at := case when new.is_public then now() end;
   else
     new.id := old.id; new.user_id := old.user_id; new.created_at := old.created_at;
     new.likes_count := old.likes_count;
+    new.hidden_at := old.hidden_at;
+    if new.hidden_at is not null and new.is_public then
+      raise exception 'A moderator hid this build, so it can''t be published. If you think that''s a mistake, email hello@sprocket-studio.com.';
+    end if;
     -- the fork link can be cleared (its source was deleted) but never re-pointed
     new.forked_from := case when new.forked_from is null then null else old.forked_from end;
     if new.is_public and not old.is_public then new.published_at := now();
@@ -146,7 +162,8 @@ create policy "owner manages shares" on public.project_shares for all
 -- Anyone holding a share token can read that one project (even if private).
 create or replace function public.get_shared_project(p_token text) returns setof public.projects
 language sql stable security definer set search_path = public as $$
-  select p.* from public.projects p join public.project_shares s on s.project_id = p.id where s.token = p_token limit 1;
+  select p.* from public.projects p join public.project_shares s on s.project_id = p.id
+  where s.token = p_token and (p.hidden_at is null or p.user_id = auth.uid()) limit 1;
 $$;
 revoke all on function public.get_shared_project(text) from public;
 grant execute on function public.get_shared_project(text) to anon, authenticated;
@@ -160,7 +177,7 @@ begin
   if auth.uid() is null then raise exception 'You need to be signed in.'; end if;
   select * into src from public.projects p where p.id = p_source
     and (p.is_public or p.user_id = auth.uid()
-         or exists (select 1 from public.project_shares s where s.project_id = p.id and s.token = p_token));
+         or (p.hidden_at is null and exists (select 1 from public.project_shares s where s.project_id = p.id and s.token = p_token)));
   if not found then raise exception 'Couldn''t find that robot.'; end if;
   insert into public.projects (user_id, title, description, content, thumbnail)
   values (auth.uid(), left(coalesce(src.title, 'Robot') || ' (copy)', 200), src.description, src.content, src.thumbnail)
@@ -273,3 +290,86 @@ begin
 end $$;
 revoke all on function public.report_error(text, text, text, text, text) from public;
 grant execute on function public.report_error(text, text, text, text, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------- reports + moderation
+-- Signed-in users report a build (report_project). Moderators are listed in
+-- public.moderators (add yourself in the SQL editor:
+--   insert into public.moderators (user_id) select id from auth.users where email = 'you@example.com';)
+-- and see open reports in the app at #/moderation. Nobody else can read reports.
+-- (public.moderators and is_moderator() are created with the projects table above)
+alter table public.moderators enable row level security;
+revoke all on public.moderators from anon, authenticated;
+
+create table if not exists public.project_reports (
+  id bigint generated always as identity primary key,
+  project_id uuid not null references public.projects (id) on delete cascade,
+  reporter_id uuid references auth.users (id) on delete set null,
+  reason text not null check (reason in ('inappropriate', 'spam', 'copyright', 'other')),
+  details text check (char_length(details) <= 1000),
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz,
+  resolution text check (resolution in ('hidden', 'dismissed'))
+);
+create index if not exists project_reports_open_idx on public.project_reports (created_at) where resolved_at is null;
+create index if not exists project_reports_project_idx on public.project_reports (project_id);
+create index if not exists project_reports_reporter_idx on public.project_reports (reporter_id, created_at);
+alter table public.project_reports enable row level security;
+revoke all on public.project_reports from anon, authenticated;
+
+-- One open report per person per build; at most 20 reports a day per person.
+create or replace function public.report_project(p_project uuid, p_reason text, p_details text default null) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Log in to report a build.'; end if;
+  if p_reason not in ('inappropriate', 'spam', 'copyright', 'other') then raise exception 'Pick a reason.'; end if;
+  if not exists (select 1 from projects p where p.id = p_project and (p.is_public or exists (select 1 from project_shares s where s.project_id = p.id))) then
+    raise exception 'Couldn''t find that build.';
+  end if;
+  if exists (select 1 from project_reports where project_id = p_project and reporter_id = auth.uid() and resolved_at is null) then return; end if;
+  if (select count(*) from project_reports where reporter_id = auth.uid() and created_at > now() - interval '1 day') >= 20 then
+    raise exception 'You''ve sent a lot of reports today. Email hello@sprocket-studio.com if something urgent needs attention.';
+  end if;
+  insert into project_reports (project_id, reporter_id, reason, details) values (p_project, auth.uid(), p_reason, nullif(left(trim(p_details), 1000), ''));
+end $$;
+
+-- Moderators: the open reports, grouped by build.
+create or replace function public.moderation_queue() returns table (
+  project_id uuid, title text, author_name text, owner_id uuid, is_public boolean, hidden_at timestamptz, thumbnail text,
+  reports bigint, reasons text[], details text[], first_reported timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_moderator() then raise exception 'Moderators only.'; end if;
+  return query
+    select p.id, p.title, p.author_name, p.user_id, p.is_public, p.hidden_at, p.thumbnail,
+      count(*), array_agg(distinct r.reason), array_remove(array_agg(r.details order by r.created_at), null), min(r.created_at)
+    from project_reports r join projects p on p.id = r.project_id
+    where r.resolved_at is null
+    group by p.id order by min(r.created_at);
+end $$;
+
+-- Moderators: 'hide' unpublishes the build and blocks republishing, share links and copies;
+-- 'restore' lifts that (the owner can publish again); 'dismiss' closes the reports.
+create or replace function public.moderate_project(p_project uuid, p_action text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_moderator() then raise exception 'Moderators only.'; end if;
+  if p_action not in ('hide', 'restore', 'dismiss') then raise exception 'Unknown action.'; end if;
+  perform set_config('sprocket.internal', 'on', true);
+  if p_action = 'hide' then
+    update projects set hidden_at = now(), is_public = false, published_at = null where id = p_project;
+  elsif p_action = 'restore' then
+    update projects set hidden_at = null where id = p_project;
+  end if;
+  perform set_config('sprocket.internal', 'off', true);
+  update project_reports set resolved_at = now(), resolution = case when p_action = 'hide' then 'hidden' else 'dismissed' end
+  where project_id = p_project and resolved_at is null;
+end $$;
+
+revoke all on function public.is_moderator() from public;
+revoke all on function public.report_project(uuid, text, text) from public, anon;
+revoke all on function public.moderation_queue() from public, anon;
+revoke all on function public.moderate_project(uuid, text) from public, anon;
+grant execute on function public.is_moderator() to anon, authenticated; -- used by the projects read rule; false for visitors
+grant execute on function public.report_project(uuid, text, text) to authenticated;
+grant execute on function public.moderation_queue() to authenticated;
+grant execute on function public.moderate_project(uuid, text) to authenticated;

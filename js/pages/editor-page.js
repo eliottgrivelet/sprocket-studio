@@ -6,6 +6,7 @@ import { h, toast } from '../ui/dom.js';
 import { currentUser } from '../data/db.js';
 import * as P from '../data/projects.js';
 import { navigate } from '../router.js';
+import { reportBuild } from '../ui/report.js';
 
 export default async function editorPage({ app, params, readOnly = false, project: given, backTo }) {
   const u = currentUser();
@@ -42,6 +43,7 @@ export default async function editorPage({ app, params, readOnly = false, projec
     authorLine: readOnly ? `by ${project.author_name || 'a maker'}` : '',
     save: async (patch) => { const row = await P.updateProject(project.id, patch); project.updated_at = row.updated_at; },
     onExit: () => navigate(backTo || (u ? (readOnly ? '/community' : '/dashboard') : '/community')),
+    onReport: isOwner ? null : () => reportBuild(project),
     onFork: async () => {
       if (!u) { navigate(`/login?redirect=${encodeURIComponent(location.hash.slice(1))}`); return; }
       try { const row = await P.fork(project.id, project); toast('Copied to your workshop. Build away!'); navigate(`/project/${row.id}`); }

@@ -14,7 +14,7 @@ const KEY = 'sprocket:db:v1';
 const listeners = new Set();
 
 function blank() {
-  return { users: [], projects: [], project_likes: [], project_shares: [], beta_signups: [], session: null, seeded: false };
+  return { users: [], projects: [], project_likes: [], project_shares: [], project_reports: [], moderators: [], beta_signups: [], session: null, seeded: false };
 }
 
 let state = read();

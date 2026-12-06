@@ -16,7 +16,7 @@
   const q = new URLSearchParams(location.search);
   localStorage.setItem('sprocket.theme', q.get('t') === 'light' ? 'light' : 'dark');
   let route = q.get('route') || '/';
-  if (route === '/editor' || route === '/dashboard' || route === '/account') {
+  if (route === '/editor' || route === '/dashboard' || route === '/account' || route === '/moderation') {
     const { auth, currentUser } = await import('../js/data/db.js');
     if (!currentUser()) await auth.signUp({ name: 'Demo', email: `demo${Date.now()}@example.com`, password: 'password123' });
     const P = await import('../js/data/projects.js');

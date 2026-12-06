@@ -192,6 +192,53 @@ await test('error reports: at most 300 new reports an hour, repeats still counte
   return `${n} rows kept, flood stopped`;
 });
 
+await test('reports: signed-in users report public builds once; only moderators see the queue', async () => {
+  const pub = (await rows(A, `insert into projects (title, is_public) values ('Flagged', true) returning id`))[0].id;
+  const priv = (await rows(A, `insert into projects (title) values ('Secret') returning id`))[0].id;
+  const anon = await fails(null, 'select report_project($1, $2)', [pub, 'spam']);
+  const hiddenOne = await fails(B, 'select report_project($1, $2)', [priv, 'spam']);
+  await rows(B, 'select report_project($1, $2, $3)', [pub, 'inappropriate', 'rude words on it']);
+  await rows(B, 'select report_project($1, $2)', [pub, 'spam']); // second open report from B: ignored
+  const direct = (await fails(B, 'select * from project_reports')) || ((await rows(B, 'select * from project_reports')).length === 0 ? 'no rows' : null);
+  const notMod = await fails(B, 'select * from moderation_queue()');
+  await db.query('insert into moderators (user_id) values ($1)', ['00000000-0000-4000-8000-00000000000c']);
+  const q = await rows('00000000-0000-4000-8000-00000000000c', 'select * from moderation_queue()');
+  assert(anon && hiddenOne && direct && /Moderators only/.test(notMod || ''), `${anon} | ${hiddenOne} | ${direct} | ${notMod}`);
+  assert(q.length === 1 && q[0].title === 'Flagged' && +q[0].reports === 1 && q[0].details[0] === 'rude words on it', JSON.stringify(q));
+  return 'visitor, private build, direct read and non-moderator all refused; queue shows 1';
+});
+
+await test('moderation: hide unpublishes and blocks republish/share/fork; restore lifts it', async () => {
+  const M = '00000000-0000-4000-8000-00000000000c';
+  const pub = (await rows(A, `select id from projects where title = 'Flagged'`))[0].id;
+  await rows(A, `insert into project_shares (token, project_id) values ('tok_flagged_1234567890', $1)`, [pub]);
+  const notMod = await fails(B, 'select moderate_project($1, $2)', [pub, 'hide']);
+  await rows(M, 'select moderate_project($1, $2)', [pub, 'hide']);
+  const seenByB = await rows(B, 'select id from projects where id = $1', [pub]);
+  const shared = await rows(null, 'select id from get_shared_project($1)', ['tok_flagged_1234567890']);
+  const ownerShared = await rows(A, 'select id from get_shared_project($1)', ['tok_flagged_1234567890']);
+  const fork = await fails(B, 'select fork_project($1, $2)', [pub, 'tok_flagged_1234567890']);
+  const repub = await fails(A, 'update projects set is_public = true where id = $1', [pub]);
+  const unhide = await as(A, 'update projects set hidden_at = null, title = $2 where id = $1 returning hidden_at', [pub, 'Renamed']);
+  const queue = await rows(M, 'select * from moderation_queue()');
+  assert(/Moderators only/.test(notMod || '') && !seenByB.length && !shared.length && ownerShared.length === 1 && fork && /moderator hid/.test(repub || ''),
+    `${notMod} | ${seenByB.length} | ${shared.length} | ${ownerShared.length} | ${fork} | ${repub}`);
+  assert(unhide.rows[0].hidden_at !== null && !queue.length, `owner cleared hidden_at or queue not empty: ${JSON.stringify(unhide.rows)} ${queue.length}`);
+  await rows(M, 'select moderate_project($1, $2)', [pub, 'restore']);
+  const back = await rows(A, 'update projects set is_public = true where id = $1 returning is_public', [pub]);
+  assert(back[0]?.is_public === true, 'could not republish after restore');
+  return 'hidden: gone for others, share link + fork + republish refused; owner keeps it; restore works';
+});
+
+await test('moderators can open any build to check it; other users still cannot', async () => {
+  const priv = (await rows(A, `select id from projects where title = 'Secret'`))[0].id;
+  const mod = await rows('00000000-0000-4000-8000-00000000000c', 'select id from projects where id = $1', [priv]);
+  const other = await rows(B, 'select id from projects where id = $1', [priv]);
+  const edit = await as('00000000-0000-4000-8000-00000000000c', `update projects set title = 'x' where id = $1`, [priv]);
+  assert(mod.length === 1 && other.length === 0 && edit.affectedRows === 0, `${mod.length} ${other.length} ${edit.affectedRows}`);
+  return 'moderator reads (not edits) a private build; others see nothing';
+});
+
 const pass = results.filter(Boolean).length;
 document.title = `S ${pass}/${results.length}`;
 log(`[S] DONE ${pass}/${results.length}`);

@@ -6,7 +6,7 @@ import { client, currentUser } from './cloud.js';
 import { randomToken } from './db.js';
 
 export const COLUMNS = ['id', 'user_id', 'title', 'description', 'status', 'thumbnail', 'created_at', 'updated_at',
-  'completed_at', 'is_public', 'published_at', 'author_name', 'likes_count', 'forked_from'];
+  'completed_at', 'is_public', 'published_at', 'author_name', 'likes_count', 'forked_from', 'hidden_at'];
 const LIST = COLUMNS.join(',');
 const WRITABLE = new Set(['title', 'description', 'content', 'status', 'thumbnail', 'completed_at', 'is_public']);
 
@@ -108,4 +108,21 @@ export async function getSharedProject(token) {
   const rows = check(await client().rpc('get_shared_project', { p_token: token }), 'Opening the shared robot');
   const p = rows?.[0];
   return p ? { ...p, share_token: token } : null;
+}
+
+// ---------------------------------------------------------------- reports + moderation (schema.sql)
+export async function reportProject(projectId, reason, details) {
+  if (!currentUser()) throw new Error('Log in to report a build.');
+  check(await client().rpc('report_project', { p_project: projectId, p_reason: reason, p_details: details || null }), 'Sending the report');
+}
+export async function isModerator() {
+  if (!currentUser()) return false;
+  const { data, error } = await client().rpc('is_moderator');
+  return !error && data === true;
+}
+export async function moderationQueue() {
+  return check(await client().rpc('moderation_queue'), 'Loading reports') || [];
+}
+export async function moderateProject(projectId, action) {
+  check(await client().rpc('moderate_project', { p_project: projectId, p_action: action }), 'Moderating');
 }

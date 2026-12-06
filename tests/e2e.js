@@ -241,6 +241,35 @@ await step('RLS: other user cannot edit or delete', async () => {
   try { await P.deleteProject(someoneElse.id); } catch { threw++; }
   if (threw !== 2) throw new Error('writes were allowed');
 });
+await step('report a community build, then a moderator hides it', async () => {
+  await go('/community');
+  const card = (await until(() => $$('.card').find((c) => c.querySelector('.flag')), 5000, 'card with report button'));
+  const title = card.querySelector('.title').textContent;
+  card.querySelector('.flag').click();
+  await until(() => $('.modal .report-form'), 3000, 'report dialog');
+  $('.modal input[value="spam"]').click();
+  $('.modal textarea').value = 'selling stuff';
+  $('.modal .btn.primary').click();
+  await until(() => !$('.modal'), 3000, 'dialog closed');
+  // a non-moderator gets no queue
+  await go('/moderation');
+  await until(() => /for moderators/.test($('.modq')?.textContent || ''), 5000, 'not-a-moderator message');
+  // make this user a moderator
+  db.table('moderators').push({ user_id: db.currentUser().id }); db.commit();
+  await go('/dashboard');
+  await go('/moderation');
+  const item = await until(() => $('.modq .item'), 5000, 'queue item');
+  if (!item.textContent.includes(title) || !item.textContent.includes('selling stuff') || !item.textContent.includes('Spam')) throw new Error(item.textContent);
+  await click('.modq .item button', 'Hide');
+  await click('.modal .btn.danger', 'Hide it');
+  await until(() => /No open reports/.test($('.modq').textContent), 5000, 'queue emptied');
+  const gone = !(await P.listCommunity()).some((p) => p.title === title);
+  const id = db.table('projects').find((p) => p.title === title).id;
+  await P.moderateProject(id, 'restore');
+  db.setTable('moderators', []); db.commit();
+  if (!gone) throw new Error('still in community after hiding');
+  return `"${title}" reported, hidden, restored`;
+});
 await step('login / logout / bad password', async () => {
   await db.auth.signOut();
   let msg = '';
