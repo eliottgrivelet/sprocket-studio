@@ -5,8 +5,10 @@ import { navigate } from '../router.js';
 
 export function nav(active) {
   const u = currentUser();
-  const link = (to, label) => h('a', { href: `#${to}`, class: active === to ? 'on' : '' }, label);
-  return h('nav', { class: 'nav' },
+  const link = (to, label) => h('a', { href: `#${to}`, class: active === to ? 'on' : '', 'aria-current': active === to ? 'page' : null }, label);
+  const skip = h('button', { class: 'skip-link', type: 'button', onclick: () => { const m = document.querySelector('main'); if (m) { m.tabIndex = -1; m.focus(); } } }, 'Skip to content');
+  return h('nav', { class: 'nav', 'aria-label': 'Main' },
+    skip,
     h('a', { class: 'brand', href: u ? '#/dashboard' : '#/' }, h('img', { src: 'assets/favicon.svg', alt: '' }), 'Sprocket Studio'),
     h('div', { class: 'links' }, u ? link('/dashboard', 'My robots') : null, link('/community', 'Community'), link('/tutorials', 'Tutorials')),
     h('div', { class: 'spacer' }),

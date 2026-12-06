@@ -9,7 +9,7 @@ BROWSER=${BROWSER:-"/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe
 PROFILE=$(mktemp -d)
 trap 'rm -rf "$PROFILE"' EXIT
 # page:title-prefix:log-tag
-SUITES="run::T e2e:E2E:E functions:F:F schema:S:S cloud:C:C"
+SUITES="run::T e2e:E2E:E functions:F:F schema:S:S cloud:C:C a11y-all:A11Y:A"
 [ $# -gt 0 ] && SUITES=$(for s in $SUITES; do for want in "$@"; do [ "${s%%:*}" = "$want" ] && echo "$s"; done; done)
 [ -d "$(dirname "$0")/pglite/dist" ] || echo "note: tests/pglite missing, schema/cloud suites will fail (bash tests/get-pglite.sh)"
 fail=0

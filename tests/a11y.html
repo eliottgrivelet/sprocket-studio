@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>A11Y running</title>
+<!-- Accessibility audit of one page (local mode): tests/a11y.html?route=/community ; route=/editor opens a robot. -->
+<body style="margin:0"><iframe id="f" style="width:1280px;height:800px;border:0"></iframe>
+<script type="module">
+  const q = new URLSearchParams(location.search);
+  const f = document.getElementById('f');
+  f.src = `theme.html?t=${q.get('t') || 'dark'}&route=${encodeURIComponent(q.get('route') || '/')}`;
+  const { audit } = await import('./a11y.js');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 200; i++) { await wait(100); const d = f.contentDocument; if (d?.querySelector('#app main, #app .ed .ed-left .part, #app .auth-card')) break; }
+  await wait(800);
+  if (q.get('click')) { f.contentDocument.querySelector(q.get('click'))?.click(); await wait(800); }
+  const issues = audit(f.contentDocument);
+  const pre = document.createElement('pre'); pre.id = 'out'; pre.textContent = issues.join('\n') || 'none'; document.body.append(pre);
+  document.title = `A11Y ${issues.length}`;
+</script>

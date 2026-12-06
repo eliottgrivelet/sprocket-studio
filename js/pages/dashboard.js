@@ -1,4 +1,4 @@
-import { h, clear, toast, confirmDialog, promptDialog, popupMenu, timeAgo, download, modal } from '../ui/dom.js';
+import { h, clear, toast, confirmDialog, promptDialog, popupMenu, timeAgo, download, modal, pressable } from '../ui/dom.js';
 import { nav, footer } from '../ui/chrome.js';
 import { currentUser } from '../data/db.js';
 import { importAssets, exportAssets } from '../data/assets.js';
@@ -11,7 +11,7 @@ export default function dashboard({ app, tab = 'mine', query }) {
   let q = '';
   let likes = new Set();
   const content = h('div');
-  const search = h('input', { class: 'input', style: { maxWidth: '260px' }, placeholder: tab === 'mine' ? 'Search robots' : 'Search builds or makers' });
+  const search = h('input', { class: 'input', style: { maxWidth: '260px' }, placeholder: tab === 'mine' ? 'Search robots' : 'Search builds or makers', 'aria-label': tab === 'mine' ? 'Search your robots' : 'Search community builds', type: 'search' });
   search.addEventListener('input', () => { q = search.value.trim().toLowerCase(); render(); });
   const fileIn = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' } });
   fileIn.addEventListener('change', async () => {
@@ -77,12 +77,12 @@ export default function dashboard({ app, tab = 'mine', query }) {
   }
 
   function thumb(p, onclick) {
-    return h('div', { class: 'thumb', onclick },
+    return pressable(h('div', { class: 'thumb', onclick },
       p.thumbnail ? h('img', { src: p.thumbnail, alt: '' }) : h('span', { class: 'ph' }, '🤖'),
       h('div', { class: 'tags' },
         p.status === 'completed' ? h('span', { class: 'badge green' }, '✓ Completed') : null,
         p.is_public ? h('span', { class: 'badge indigo' }, 'Public') : null,
-        p.forked_from ? h('span', { class: 'badge' }, 'Fork') : null));
+        p.forked_from ? h('span', { class: 'badge' }, 'Fork') : null)), `Open ${p.title || 'robot'}`);
   }
 
   function mineCard(p) {

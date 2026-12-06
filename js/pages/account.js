@@ -35,7 +35,7 @@ export default function account({ app }) {
     exportBtn.disabled = false; exportBtn.textContent = '⬇ Download all my data';
   };
 
-  const confirmIn = h('input', { class: 'input', placeholder: 'Type DELETE', autocomplete: 'off', style: { maxWidth: '200px' } });
+  const confirmIn = h('input', { class: 'input', placeholder: 'Type DELETE', 'aria-label': 'Type DELETE to confirm', autocomplete: 'off', style: { maxWidth: '200px' } });
   const delBtn = h('button', { class: 'btn danger', disabled: true }, 'Delete my account');
   confirmIn.addEventListener('input', () => { delBtn.disabled = confirmIn.value.trim() !== 'DELETE'; });
   delBtn.onclick = async () => {

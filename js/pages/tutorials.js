@@ -26,6 +26,6 @@ export default function tutorials({ app }) {
   app.append(nav('/tutorials'), h('main', { class: 'page' },
     h('h1', null, 'Tutorials'),
     h('p', { class: 'muted', style: { marginBottom: '24px' } }, 'Each tutorial opens a starter robot in your workshop.'),
-    ...TUTORIALS.map((t) => h('div', { class: 'tut' }, h('div', { class: 'num' }, t.n), h('div', null, h('h3', { style: { margin: 0 } }, t.title), h('p', null, t.text)),
+    ...TUTORIALS.map((t) => h('div', { class: 'tut' }, h('div', { class: 'num' }, t.n), h('div', null, h('h2', { class: 'h3', style: { margin: 0 } }, t.title), h('p', null, t.text)),
       h('button', { class: 'btn primary', onclick: () => start(t) }, 'Start')))), footer());
 }

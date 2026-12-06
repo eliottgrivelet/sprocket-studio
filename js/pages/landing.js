@@ -36,8 +36,8 @@ export default function landing({ app }) {
   return turntable(canvasHost);
 }
 
-const feature = (ico, title, text) => h('div', { class: 'feature' }, h('div', { class: 'ico' }, ico), h('h3', null, title), h('p', null, text));
-const step = (n, title, text) => h('div', { class: 'step' }, h('b', null, n), h('h3', null, title), h('p', { class: 'muted' }, text));
+const feature = (ico, title, text) => h('div', { class: 'feature' }, h('div', { class: 'ico' }, ico), h('h2', { class: 'h3' }, title), h('p', null, text));
+const step = (n, title, text) => h('div', { class: 'step' }, h('b', null, n), h('h2', { class: 'h3' }, title), h('p', { class: 'muted' }, text));
 
 // Spinning preview of the battle bot example.
 function turntable(host) {
@@ -54,12 +54,13 @@ function turntable(host) {
   scene.add(robot);
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.004, 64), new THREE.MeshStandardMaterial({ color: sceneColors().accent, transparent: true, opacity: 0.22 }));
   disc.position.y = -0.002; scene.add(disc);
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   let raf;
   const resize = () => { const w = host.clientWidth, hh = host.clientHeight; renderer.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); };
   const ro = new ResizeObserver(resize); ro.observe(host); resize();
   const tick = (t) => {
     raf = requestAnimationFrame(tick);
-    robot.rotation.y = t / 2600;
+    robot.rotation.y = still ? 0.6 : t / 2600;
     robot.traverse((m) => { if (m.name === 'spin') m.rotation.y = t / 60; });
     renderer.render(scene, cam);
   };

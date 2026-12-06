@@ -1000,6 +1000,27 @@ await test('error reports: catches uncaught errors + rejections, ignores extensi
   return `${got.length} sent of 16 events`;
 });
 
+await test('dialogs: labelled, focus starts inside, Tab wraps, Escape returns focus to the opener', async () => {
+  const { modal, h, pressable } = await import('../js/ui/dom.js');
+  const opener = h('button', null, 'Open'); document.body.append(opener); opener.focus();
+  let a, b;
+  const done = modal((box, close) => { a = h('input', { 'aria-label': 'Name' }); b = h('button', { onclick: () => close('ok') }, 'OK'); box.append(h('h2', null, 'Rename'), a, b); });
+  await new Promise((r) => setTimeout(r, 60));
+  const dlg = document.querySelector('.modal');
+  eq([dlg.getAttribute('role'), dlg.getAttribute('aria-modal'), document.getElementById(dlg.getAttribute('aria-labelledby'))?.textContent], ['dialog', 'true', 'Rename']);
+  if (document.activeElement !== a) throw new Error('focus did not start in the dialog');
+  b.focus(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  if (document.activeElement !== a) throw new Error('Tab did not wrap to the first control');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  const v = await done;
+  if (v !== null || document.activeElement !== opener) throw new Error(`closed with ${v}, focus on ${document.activeElement?.tagName}`);
+  let clicks = 0; const tile = pressable(h('div', { onclick: () => clicks++ }, 'Box'), 'Add Box'); document.body.append(tile);
+  tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); tile.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+  opener.remove(); tile.remove();
+  eq([clicks, tile.tabIndex, tile.getAttribute('role')], [2, 0, 'button']);
+  return 'role=dialog, focus trapped and restored; Enter/Space press tiles';
+});
+
 // ---------------------------------------------------------------- report
 const pass = results.filter((r) => r.ok).length;
 out.innerHTML = `${pass}/${results.length} passed\n\n` + results.map((r) => `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> ${r.name}${r.detail ? `  —  ${String(r.detail).replace(/</g, '&lt;')}` : ''}`).join('\n');

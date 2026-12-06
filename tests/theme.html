@@ -16,14 +16,14 @@
   const q = new URLSearchParams(location.search);
   localStorage.setItem('sprocket.theme', q.get('t') === 'light' ? 'light' : 'dark');
   let route = q.get('route') || '/';
-  if (route === '/editor') {
+  if (route === '/editor' || route === '/dashboard' || route === '/account') {
     const { auth, currentUser } = await import('../js/data/db.js');
     if (!currentUser()) await auth.signUp({ name: 'Demo', email: `demo${Date.now()}@example.com`, password: 'password123' });
     const P = await import('../js/data/projects.js');
     const { EXAMPLES } = await import('../js/data/seed.js');
     const ex = EXAMPLES.battleBot();
     const row = await P.createProject({ title: ex.title, content: ex.content });
-    route = `/project/${row.id}`;
+    if (route === '/editor') route = `/project/${row.id}`;
   }
   location.replace('/#' + route);
 </script>

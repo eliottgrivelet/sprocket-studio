@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { themeButton } from '../ui/theme.js';
-import { h, clear, toast, download, popupMenu } from '../ui/dom.js';
+import { h, clear, toast, download, popupMenu, pressable } from '../ui/dom.js';
 import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale } from './catalog.js';
 import { getCached, preloadAssets, listAssets, deleteAsset, exportAssets } from '../data/assets.js';
 import { ACCEPT, UNITS, SAMPLES, importMesh, importFromUrl } from './importer.js';
@@ -355,7 +355,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (!readOnly) {
       const tabs = h('div', { class: 'cat-tabs' }, ...CATEGORIES.map((c) => h('button', { class: c.id === catTab ? 'on' : '', onclick: () => { catTab = c.id; renderPanels(); } }, c.label)));
       const grid = h('div', { class: 'parts' }, ...Object.values(CATALOG).filter((d) => d.category === catTab).map((d) =>
-        h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) }, h('span', { class: 'pi' }, d.icon), d.label)));
+        pressable(h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) }, h('span', { class: 'pi', 'aria-hidden': 'true' }, d.icon), d.label), `Add ${d.label}`)));
       left.append(h('div', { class: 'sec' }, h('h4', null, 'Library'), tabs, grid));
       if (catTab === 'print') left.append(renderUploads());
 
@@ -503,7 +503,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (d.tip) sec.append(h('div', { class: 'tiny', style: { margin: '2px 0 6px', lineHeight: 1.5 } }, d.tip));
     if (o.type === 'custom') {
       const meta = getCached(o.params.asset)?.meta;
-      const us = h('select', { disabled: ro }, ...Object.keys(UNITS).map((u) => h('option', { value: u, selected: o.params.unit === u }, u)));
+      const us = h('select', { disabled: ro, 'aria-label': 'File units' }, ...Object.keys(UNITS).map((u) => h('option', { value: u, selected: o.params.unit === u }, u)));
       us.addEventListener('change', () => { o.params.unit = us.value; view.rebuild(o); dropToFloor(o); view.select(sel, { gizmo: !ro }); changed(); renderPanels(); });
       sec.append(h('div', { class: 'prop', title: 'What one unit in the file means. Print files are almost always mm.' }, 'File units', us));
       if (meta) {
@@ -534,7 +534,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     sec.append(h('div', { class: 'prop' }, 'Anchored', h('label', { class: 'row tiny' }, fixed, 'fixed in place')));
     for (const [key, label, kind, choices] of d.props || []) {
       if (kind === 'select') {
-        const s = h('select', { disabled: ro }, ...choices.map(([v, l]) => h('option', { value: v, selected: (o.props?.[key] || choices[0][0]) === v }, l)));
+        const s = h('select', { disabled: ro, 'aria-label': label }, ...choices.map(([v, l]) => h('option', { value: v, selected: (o.props?.[key] || choices[0][0]) === v }, l)));
         s.addEventListener('change', () => { o.props = { ...(o.props || {}), [key]: s.value }; changed(); });
         sec.append(h('div', { class: 'prop' }, label, s));
       } else if (kind === 'number') {
@@ -549,7 +549,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     // attach to motor/servo (wheels, arms)
     if (!d.motor && !d.controller) {
       const motors = content.objects.filter((m) => CATALOG[m.type]?.motor);
-      const selA = h('select', { disabled: ro }, h('option', { value: '' }, '— not attached —'),
+      const selA = h('select', { disabled: ro, 'aria-label': 'Attach to motor' }, h('option', { value: '' }, '— not attached —'),
         ...motors.map((m) => h('option', { value: m.id, selected: o.attach?.to === m.id }, m.name)));
       selA.addEventListener('change', () => {
         if (selA.value) {
@@ -575,8 +575,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   let overviewEl = null;
   function renderOverview(replace = false) {
     const list = h('div', { class: 'olist' }, ...content.objects.map((o) =>
-      h('div', { class: sel.includes(o.id) ? 'sel' : '', onclick: (e) => setSelection(e.shiftKey ? [...new Set([...sel, o.id])] : [o.id]) },
-        h('span', null, CATALOG[o.type]?.icon || '?'), h('span', { class: 'grow' }, o.name), o.attach?.to ? h('span', { class: 'tiny' }, '⚙') : null)));
+      pressable(h('div', { class: sel.includes(o.id) ? 'sel' : '', 'aria-pressed': String(sel.includes(o.id)), onclick: (e) => setSelection(e.shiftKey ? [...new Set([...sel, o.id])] : [o.id]) },
+        h('span', { 'aria-hidden': 'true' }, CATALOG[o.type]?.icon || '?'), h('span', { class: 'grow' }, o.name), o.attach?.to ? h('span', { class: 'tiny', title: 'Attached to a motor' }, '⚙') : null), `Select ${o.name}${o.attach?.to ? ' (attached to a motor)' : ''}`)));
     const sec = h('div', { class: 'sec' }, h('h4', null, `Overview (${content.objects.length})`), content.objects.length ? list : h('div', { class: 'tiny' }, 'Empty. Add parts from the library.'));
     if (replace && overviewEl) overviewEl.replaceWith(sec); else right.append(sec);
     overviewEl = sec;
@@ -599,7 +599,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     left.append(sec);
     const controllers = content.objects.filter((o) => CATALOG[o.type]?.controller);
     if (controllers.length > 1) {
-      const cs = h('select', { class: 'input', disabled: readOnly }, ...controllers.map((c) => h('option', { value: c.id, selected: c.id === ctrl?.id }, c.name)));
+      const cs = h('select', { class: 'input', disabled: readOnly, 'aria-label': 'Controller board' }, ...controllers.map((c) => h('option', { value: c.id, selected: c.id === ctrl?.id }, c.name)));
       cs.addEventListener('change', () => { content.electronics.controller = cs.value; changed(); renderPanels(); });
       sec.append(h('label', { class: 'field', style: { marginBottom: '8px' } }, 'Controller', cs));
     }
@@ -614,7 +614,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       const box = h('div', { class: 'wire-comp', onclick: () => { sel = [o.id]; view.select(sel, { gizmo: false }); } }, h('b', null, `${CATALOG[o.type].icon} ${o.name}`));
       for (const p of CATALOG[o.type].pins) {
         const cur = content.electronics.connections[o.id]?.[p.name];
-        const s = h('select', { disabled: readOnly || !ctrl, class: cur != null && used.get(cur) > 1 ? 'bad' : '' },
+        const s = h('select', { disabled: readOnly || !ctrl, 'aria-label': `${o.name} ${p.label || p.name} pin`, class: cur != null && used.get(cur) > 1 ? 'bad' : '' },
           h('option', { value: '' }, '—'),
           ...board.pins.filter((bp) => !(bp.inputOnly && p.role !== 'in')).map((bp) => h('option', { value: bp.id, selected: cur === bp.id }, `${bp.name}${bp.pwm ? '~' : ''}`)));
         s.addEventListener('change', () => {
@@ -665,7 +665,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     pane.append(tools);
     if (codeTab === 'code') {
       if (!readOnly) {
-        const tpl = h('select', { class: 'input', style: { width: 'auto' } }, h('option', { value: '' }, 'Insert example…'), ...Object.entries(SKETCHES).map(([k, s]) => h('option', { value: k }, s.label)));
+        const tpl = h('select', { class: 'input', style: { width: 'auto' }, 'aria-label': 'Insert an example sketch' }, h('option', { value: '' }, 'Insert example…'), ...Object.entries(SKETCHES).map(([k, s]) => h('option', { value: k }, s.label)));
         tpl.addEventListener('change', () => {
           if (!tpl.value) return;
           if (content.electronics.code.trim() && !confirm('Replace your current code with this example?')) { tpl.value = ''; return; }
@@ -722,8 +722,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   const potState = new Map(); // knob positions, kept across sim restarts
   function renderSim() {
     hint.textContent = 'Click a push button (or hold Space) to press it · drag to orbit';
-    const worldSel = h('select', { class: 'input' }, ...Object.entries(WORLDS).map(([k, w]) => h('option', { value: k, selected: k === content.settings.world }, w.label)));
-    const terrSel = h('select', { class: 'input' }, ...Object.entries(TERRAINS).map(([k, l]) => h('option', { value: k, selected: k === content.settings.terrain }, l)));
+    const worldSel = h('select', { class: 'input', 'aria-label': 'World' }, ...Object.entries(WORLDS).map(([k, w]) => h('option', { value: k, selected: k === content.settings.world }, w.label)));
+    const terrSel = h('select', { class: 'input', 'aria-label': 'Terrain' }, ...Object.entries(TERRAINS).map(([k, l]) => h('option', { value: k, selected: k === content.settings.terrain }, l)));
     worldSel.onchange = () => { content.settings.world = worldSel.value; changed(); restartSim(); };
     terrSel.onchange = () => { content.settings.terrain = terrSel.value; changed(); restartSim(); };
     const playBtn = h('button', { class: 'btn primary', onclick: () => { simPaused = !simPaused; playBtn.textContent = simPaused ? '▶ Resume' : '⏸ Pause'; } }, simPaused ? '▶ Resume' : '⏸ Pause');
@@ -758,7 +758,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       return h('label', { class: 'field', style: { marginBottom: '6px' } }, h('span', null, o.name, val), sl);
     })));
     serialEl = h('div', { class: 'serial' });
-    const sendIn = h('input', { class: 'input', placeholder: 'Send to the board…', style: { flex: 1, minWidth: 0 } });
+    const sendIn = h('input', { class: 'input', placeholder: 'Send to the board…', 'aria-label': 'Text to send to the board over Serial', style: { flex: 1, minWidth: 0 } });
     const eolSel = h('select', { class: 'input', style: { width: 'auto' }, title: 'Line ending' },
       h('option', { value: '\n' }, 'Newline'), h('option', { value: '' }, 'No ending'), h('option', { value: '\r\n' }, 'CR+LF'));
     const send = () => {

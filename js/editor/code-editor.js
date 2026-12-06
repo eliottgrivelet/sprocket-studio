@@ -27,7 +27,7 @@ export function highlight(src) {
 export function codeEditor({ value = '', onChange, readOnly = false }) {
   const gutter = h('div', { class: 'gutter' });
   const pre = h('pre');
-  const ta = h('textarea', { spellcheck: false, autocapitalize: 'off', autocomplete: 'off', readOnly });
+  const ta = h('textarea', { spellcheck: false, autocapitalize: 'off', autocomplete: 'off', readOnly, 'aria-label': 'Arduino C++ code' });
   const errBar = h('div', { class: 'code-err', style: { display: 'none' } });
   const wrap = h('div', { class: 'code-wrap' }, gutter, h('div', { class: 'code-stack' }, pre, ta));
   const el = h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } }, wrap, errBar);

@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>A11Y running</title>
+<!-- Accessibility audit of every page and editor mode (local mode), in a 1280x800 frame.
+     Logs "[A] PASS|FAIL <page> -- issues". Run by tests/run-all.sh as the "a11y-all" suite. -->
+<body style="margin:0"><iframe id="f" style="width:1280px;height:800px;border:0"></iframe>
+<script type="module">
+  const { audit } = await import('./a11y.js');
+  const f = document.getElementById('f');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const results = [];
+  const PAGES = [
+    ['/'], ['/login'], ['/signup'], ['/forgot-password'], ['/community'], ['/tutorials'], ['/privacy'], ['/terms'],
+    ['/dashboard'], ['/account'],
+    ['/editor'], ['/editor', '.modes button:nth-child(2)', 'wiring'], ['/editor', '.modes button:nth-child(3)', 'code'],
+    ['/editor', '.modes button:nth-child(4)', 'simulate'],
+  ];
+  for (const [route, click, label] of PAGES) {
+    const name = `${route}${label ? ` (${label})` : ''}`;
+    f.src = `theme.html?t=dark&route=${encodeURIComponent(route)}&n=${results.length}`;
+    await wait(300);
+    let ok = false;
+    for (let i = 0; i < 150; i++) { await wait(100); const d = f.contentDocument; if (d?.querySelector('#app main, #app .ed .ed-left .part')) { ok = true; break; } }
+    await wait(600);
+    if (click) { f.contentDocument.querySelector(click)?.click(); await wait(900); }
+    const issues = ok ? audit(f.contentDocument) : ['page did not load'];
+    results.push(!issues.length);
+    console.log(`[A] ${issues.length ? 'FAIL' : 'PASS'} ${name} -- ${issues.join(' | ')}`);
+  }
+  const pass = results.filter(Boolean).length;
+  document.title = `A11Y ${pass}/${results.length}`;
+</script>

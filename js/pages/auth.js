@@ -4,7 +4,7 @@ import { auth } from '../data/db.js';
 import { navigate } from '../router.js';
 
 function shell(app, ...children) {
-  app.append(nav(), h('div', { class: 'auth-wrap' }, h('div', { class: 'auth-card' }, ...children)));
+  app.append(nav(), h('main', { class: 'auth-wrap' }, h('div', { class: 'auth-card' }, ...children)));
 }
 const field = (label, input) => h('label', { class: 'field' }, label, input);
 
