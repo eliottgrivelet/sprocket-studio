@@ -1,0 +1,978 @@
+// In-browser test suite. Open http://localhost:5173/tests/run.html
+// (or run headless; results are written into #out and window.__results).
+import { Sketch, check } from '../js/editor/interpreter.js';
+import { CONTROLLERS, newObject } from '../js/editor/catalog.js';
+import { SKETCHES } from '../js/editor/sketches.js';
+import { EXAMPLES } from '../js/data/seed.js';
+import { Viewport } from '../js/editor/viewport.js';
+import { Simulation, distToLine } from '../js/editor/physics.js';
+import { combine } from '../js/editor/csg.js';
+import { validate, autoWire, ensureElectronics } from '../js/editor/electronics.js';
+
+globalThis.__SPROCKET_MEMORY_ASSETS = true; // see js/data/assets.js
+const out = document.getElementById('out');
+const results = [];
+const log = (ok, name, detail = '') => { results.push({ ok, name, detail }); console.log(`[T] ${ok ? 'PASS' : 'FAIL'} ${name} -- ${String(detail).slice(0, 300)}`); };
+async function _start(n) { console.log('[T] start ' + n); }
+async function test(name, fn) {
+  _start(name);
+  try { const d = await fn(); log(true, name, d ?? ''); }
+  catch (e) { log(false, name, `${e.message}\n${(e.stack || '').split('\n').slice(1, 3).join('\n')}`); }
+}
+const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg || 'mismatch'}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
+
+function runSketch(src, ms = 1000, extra = {}) {
+  let serial = '';
+  let t = 0;
+  const writes = [];
+  const hw = {
+    pinMode() {}, write(p, v) { writes.push([p, v]); }, read: extra.read || (() => 0), analogRead: () => 512,
+    pulseIn: () => 1164, tone() {}, noTone() {}, servo(p, a) { writes.push(['servo', p, a]); },
+    serial: (s) => { serial += s; }, millis: () => t,
+  };
+  const sk = new Sketch(src, hw, CONTROLLERS.arduino);
+  for (t = 0; t <= ms && !sk.done; t += 16) sk.step(t);
+  return { serial, writes, sk };
+}
+const prog = (body, setup = '') => `void setup(){Serial.begin(9600);${setup}}\nvoid loop(){${body}\nwhile(true){delay(1000);}}`;
+
+// ---------------------------------------------------------------- interpreter
+await test('int division truncates, float does not', () => {
+  const { serial } = runSketch(prog('int a = 7/2; float b = 7/2.0; Serial.println(a); Serial.println(b); Serial.println(7 % 3);'));
+  eq(serial, '3\n3.50\n1\n');
+});
+await test('for / while / do / break / continue', () => {
+  const { serial } = runSketch(prog('int s=0; for(int i=0;i<10;i++){ if(i==3) continue; if(i==8) break; s+=i; } int k=0; while(k<5) k++; do { k--; } while(k>2); Serial.println(s); Serial.println(k);'));
+  eq(serial, '25\n2\n');
+});
+await test('switch with fallthrough + default', () => {
+  const { serial } = runSketch(prog('for(int i=0;i<4;i++){ switch(i){ case 0: Serial.print("a"); case 1: Serial.print("b"); break; default: Serial.print("d"); } }'));
+  eq(serial, 'abbdd');
+});
+await test('functions, recursion, references, defaults', () => {
+  const src = `int fact(int n){ return n<=1 ? 1 : n*fact(n-1); }
+void bump(int &x, int by = 2){ x += by; }
+void setup(){ Serial.begin(9600); int v = 1; bump(v); bump(v, 10); Serial.println(fact(5)); Serial.println(v); }
+void loop(){ while(true) delay(1000); }`;
+  eq(runSketch(src).serial, '120\n13\n');
+});
+await test('arrays, sizeof, #define, String concat, casts', () => {
+  const src = `#define N 4
+int a[N] = {3, 1, 4, 1};
+String name = "bot";
+void setup(){ Serial.begin(9600); int s=0; for(int i=0;i<sizeof(a)/sizeof(a[0]);i++) s+=a[i];
+  Serial.println("sum=" + String(s)); Serial.println(name + 7); Serial.println((int)3.9); Serial.println(map(512,0,1023,0,255)); Serial.println(constrain(300,0,255)); }
+void loop(){ while(true) delay(1000); }`;
+  eq(runSketch(src).serial, 'sum=9\nbot7\n3\n127\n255\n');
+});
+await test('byte overflow wraps, unsigned long, hex/bin print', () => {
+  const { serial } = runSketch(prog('byte b = 250; b += 10; Serial.println(b); unsigned long t = millis(); Serial.println(t); Serial.println(255, HEX); Serial.println(5, BIN);'));
+  eq(serial, '4\n0\nFF\n101\n');
+});
+await test('delay uses simulated time; loop repeats', () => {
+  const { serial } = runSketch('void setup(){Serial.begin(9600);} void loop(){ Serial.print("x"); delay(100); }', 1000);
+  if (serial.length < 9 || serial.length > 12) throw new Error(`expected ~10 loops, got ${serial.length}`);
+  return `${serial.length} loops in 1s`;
+});
+await test('infinite loop does not hang (statement budget)', () => {
+  const { sk } = runSketch('void setup(){} void loop(){ int i=0; while(true){ i++; } }', 100);
+  if (sk.done) throw new Error('should still be running');
+});
+await test('Servo library', () => {
+  const { writes } = runSketch('#include <Servo.h>\nServo s; void setup(){ s.attach(9); s.write(45); s.write(200); } void loop(){ while(true) delay(1000); }');
+  eq(writes.filter((w) => w[0] === 'servo').map((w) => w[2]), [90, 45, 180]);
+});
+await test('digitalWrite/analogWrite levels', () => {
+  const { writes } = runSketch(prog('digitalWrite(13, HIGH); analogWrite(5, 128); analogWrite(6, 999); digitalWrite(13, LOW);'));
+  eq(writes, [[13, 255], [5, 128], [6, 255], [13, 0]]);
+});
+await test('compile errors carry line numbers', () => {
+  const e1 = check('void setup(){\n  int x = 5\n}\nvoid loop(){}');
+  if (!e1 || e1.line !== 3) throw new Error(`got ${JSON.stringify(e1)}`);
+  const e2 = check('void setup(){}');
+  if (!e2 || !/loop/.test(e2.message)) throw new Error(`got ${JSON.stringify(e2)}`);
+  let msg = '';
+  try { runSketch('void setup(){ foo(); }\nvoid loop(){}'); } catch (e) { msg = e.message; }
+  if (!/line 1: 'foo' was not declared/.test(msg)) throw new Error(`runtime error was: ${msg}`);
+  return `${e1.message} | ${msg}`;
+});
+for (const [k, s] of Object.entries(SKETCHES)) await test(`starter sketch parses: ${k}`, () => { const e = check(s.code); if (e) throw new Error(e.message); });
+
+// ---------------------------------------------------------------- electronics
+await test('wiring validation + auto-wire', () => {
+  const c = { objects: [newObject('arduino', { id: 'a' }), newObject('motor_bo', { id: 'm' }), newObject('led', { id: 'l' })] };
+  ensureElectronics(c);
+  if (validate(c).ok) throw new Error('unwired project should not validate');
+  autoWire(c);
+  const v = validate(c);
+  if (!v.ok) throw new Error(v.issues.map((i) => i.text).join('; '));
+  const m = c.electronics.connections.m;
+  if (![3, 5, 6, 9, 10, 11].includes(m.IN1)) throw new Error('motor should get a PWM pin');
+  return JSON.stringify(c.electronics.connections);
+});
+for (const [k, mk] of Object.entries(EXAMPLES)) await test(`example wiring valid: ${k}`, () => { const v = validate(mk().content); if (!v.ok) throw new Error(v.issues.map((i) => i.text).join('; ')); });
+for (const [k, mk] of Object.entries(EXAMPLES)) await test(`example code parses: ${k}`, () => { const e = check(mk().content.electronics.code); if (e) throw new Error(e.message); });
+
+// ---------------------------------------------------------------- blocks
+await test('Blockly -> C++ generator (blocks demo)', async () => {
+  const ex = EXAMPLES.blocksDemo().content;
+  ensureElectronics(ex);
+  const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
+  const { mountBlocks } = await import('../js/editor/blocks.js');
+  const code = await new Promise((res) => { mountBlocks(host, { content: ex, onChange: (c) => res(c) }); });
+  const e = check(code);
+  if (e) throw new Error(`${e.message}\n${code}`);
+  if (!/digitalRead\(2\) == HIGH/.test(code) || !/tone\(8, 523\)/.test(code)) throw new Error(code);
+  return 'generated code compiles';
+});
+
+// ---------------------------------------------------------------- CSG
+await test('CSG subtract builds a mesh', () => {
+  const host = document.getElementById('host');
+  const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+  const a = newObject('box', { id: 'A' }), b = newObject('cylinder', { id: 'B', params: { r: 0.02, h: 0.1 } });
+  const c = combine([a, b], 'subtract', () => 'C');
+  const g = view.add(c);
+  let tris = 0; g.traverse((m) => { if (m.isMesh) tris += m.geometry.attributes.position.count / 3; });
+  view.dispose();
+  if (tris < 20) throw new Error(`only ${tris} triangles`);
+  return `${tris} triangles`;
+});
+
+// ---------------------------------------------------------------- physics
+async function simulate(content, seconds, terrain) {
+  const host = document.getElementById('host');
+  const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+  for (const o of content.objects) view.add(o);
+  let serial = '', battle = null; const errors = [];
+  const sim = new Simulation({ content, view, world: 'earth', terrain: terrain || content.settings.terrain,
+    onSerial: (t) => { serial += t; }, onError: (e) => errors.push(e.message), onBattle: (b) => { battle = b; } });
+  await sim.start();
+  const start = sim.focusPoint().clone();
+  const track = [];
+  for (let i = 0; i < seconds * 60; i++) { sim.update(1 / 60); if (i % 30 === 0) track.push(sim.focusPoint().clone()); }
+  const end = sim.focusPoint().clone();
+  const bodies = new Set([...sim.parts.values()].map((p) => p.body.handle)).size;
+  const joints = sim.bindings.length;
+  sim.dispose(); view.dispose();
+  return { start, end, track, serial, errors, battle, bodies, joints };
+}
+const fmt = (v) => `(${v.x.toFixed(2)}, ${v.y.toFixed(3)}, ${v.z.toFixed(2)})`;
+
+await test('physics: robot settles, bodies + joints built', async () => {
+  const c = EXAMPLES.avoider().content; c.electronics.code = 'void setup(){} void loop(){}';
+  const r = await simulate(c, 2, 'flat');
+  if (r.bodies !== 3) throw new Error(`expected 3 bodies (chassis + 2 wheels), got ${r.bodies}`);
+  if (r.joints !== 2) throw new Error(`expected 2 joints, got ${r.joints}`);
+  if (Math.abs(r.end.y - r.start.y) > 0.02 || r.end.distanceTo(r.start) > 0.05) throw new Error(`robot drifted/fell: ${fmt(r.start)} -> ${fmt(r.end)}`);
+  return `rest ${fmt(r.end)}`;
+});
+await test('physics: drive forward goes +Z and straight', async () => {
+  const c = EXAMPLES.avoider().content;
+  c.electronics.code = 'void setup(){} void loop(){ analogWrite(5,200); analogWrite(6,0); analogWrite(9,200); analogWrite(10,0); }';
+  const r = await simulate(c, 3, 'flat');
+  const dz = r.end.z - r.start.z, dx = Math.abs(r.end.x - r.start.x);
+  if (dz < 0.5) throw new Error(`moved only dz=${dz.toFixed(2)} ${fmt(r.end)}`);
+  if (dx > dz * 0.2) throw new Error(`veered: dx=${dx.toFixed(2)} dz=${dz.toFixed(2)}`);
+  return `dz=${dz.toFixed(2)} m in 3 s (${(dz / 3).toFixed(2)} m/s), dx=${dx.toFixed(3)}`;
+});
+await test('physics: spin in place turns without travelling', async () => {
+  const c = EXAMPLES.avoider().content;
+  c.electronics.code = 'void setup(){} void loop(){ analogWrite(5,180); analogWrite(10,180); }';
+  const r = await simulate(c, 2, 'flat');
+  if (r.end.distanceTo(r.start) > 0.15) throw new Error(`travelled ${r.end.distanceTo(r.start).toFixed(2)}`);
+});
+await test('example: obstacle avoider runs + reads distances', async () => {
+  const r = await simulate(EXAMPLES.avoider().content, 8);
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  const ds = [...r.serial.matchAll(/distance: (\d+)/g)].map((m) => +m[1]);
+  if (ds.length < 20) throw new Error(`only ${ds.length} readings`);
+  const travelled = r.track.reduce((s, p, i) => s + (i ? p.distanceTo(r.track[i - 1]) : 0), 0);
+  const maxR = Math.max(...r.track.map((p) => Math.max(Math.abs(p.x), Math.abs(p.z))));
+  if (maxR > 1.5) throw new Error('escaped the room');
+  return `${ds.length} readings, min ${Math.min(...ds)} cm, max ${Math.max(...ds)} cm, path ${travelled.toFixed(2)} m`;
+});
+await test('example: line follower stays on the line', async () => {
+  const r = await simulate(EXAMPLES.lineFollower().content, 12);
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  const d = r.track.map((p) => distToLine(p.x, p.z));
+  const travelled = r.track.reduce((s, p, i) => s + (i ? p.distanceTo(r.track[i - 1]) : 0), 0);
+  const worst = Math.max(...d);
+  if (travelled < 2) throw new Error(`travelled only ${travelled.toFixed(2)} m`);
+  if (worst > 0.12) throw new Error(`lost the line: max offset ${worst.toFixed(3)} m, path ${travelled.toFixed(2)} m, end ${fmt(r.end)}`);
+  return `path ${travelled.toFixed(2)} m, max offset ${(worst * 100).toFixed(1)} cm`;
+});
+await test('example: battle bot fights the red bot', async () => {
+  const r = await simulate(EXAMPLES.battleBot().content, 25);
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  if (!r.battle) throw new Error('no battle state');
+  if (r.battle.result !== 'win') throw new Error(`example should win: ${JSON.stringify(r.battle)}`);
+  return JSON.stringify({ you: Math.round(r.battle.player), enemy: Math.round(r.battle.enemy), result: r.battle.result });
+});
+await test('example: blocks demo button lights LED', async () => {
+  const c = EXAMPLES.blocksDemo().content;
+  const host = document.getElementById('host');
+  const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+  for (const o of c.objects) view.add(o);
+  const sim = new Simulation({ content: c, view, terrain: 'flat', onError: (e) => { throw e; } });
+  await sim.start();
+  for (let i = 0; i < 20; i++) sim.update(1 / 60);
+  const off = sim.hw.level(c.objects.find((o) => o.type === 'led'), 'SIG');
+  sim.pressed.add('bd_btn');
+  for (let i = 0; i < 20; i++) sim.update(1 / 60);
+  const on = sim.hw.level(c.objects.find((o) => o.type === 'led'), 'SIG');
+  const tone = sim.hw.toneOf(c.objects.find((o) => o.type === 'buzzer'));
+  sim.dispose(); view.dispose();
+  eq([off, on, tone], [0, 1, 523]);
+});
+await test('moon gravity: robot still drives', async () => {
+  const c = EXAMPLES.avoider().content;
+  c.electronics.code = 'void setup(){} void loop(){ analogWrite(5,200); analogWrite(9,200); }';
+  const host = document.getElementById('host');
+  const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+  for (const o of c.objects) view.add(o);
+  const sim = new Simulation({ content: c, view, world: 'moon', terrain: 'flat' });
+  await sim.start();
+  const s = sim.focusPoint().clone();
+  for (let i = 0; i < 180; i++) sim.update(1 / 60);
+  const d = sim.focusPoint().distanceTo(s);
+  sim.dispose(); view.dispose();
+  if (d < 0.2) throw new Error(`moved ${d.toFixed(2)}`);
+  return `moved ${d.toFixed(2)} m`;
+});
+
+// ---------------------------------------------------------------- 3D printing
+const { importMesh, importFromUrl, normalizeUrl, simplify, SAMPLES } = await import('../js/editor/importer.js');
+const { preloadAssets, getCached, exportAssets, importAssets, deleteAsset } = await import('../js/data/assets.js');
+const { CATALOG, massOf } = await import('../js/editor/catalog.js');
+
+// ASCII STL of a box, Z-up (height 5 along Z)
+function boxStl(x, y, z) {
+  const v = (a, b, c) => `vertex ${a} ${b} ${c}`;
+  const P = [[0,0,0],[x,0,0],[x,y,0],[0,y,0],[0,0,z],[x,0,z],[x,y,z],[0,y,z]];
+  const F = [[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]];
+  return 'solid box\n' + F.map((f) => `facet normal 0 0 0\nouter loop\n${f.map((i) => v(...P[i])).join('\n')}\nendloop\nendfacet`).join('\n') + '\nendsolid box\n';
+}
+
+await test('printable parts: all generate solid geometry, holes remove material', () => {
+  const out = [];
+  for (const d of Object.values(CATALOG).filter((d) => d.printable)) {
+    const g = d.geometry(d.params);
+    const tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+    const vol = d.volume(d.params) * 1e9;
+    if (tris < 12 || !(vol > 1)) throw new Error(`${d.type}: ${tris} tris, ${vol} mm³`);
+    out.push(`${d.type} ${Math.round(vol)}mm³`);
+  }
+  const gear = CATALOG.gear, p = gear.params;
+  const solid = gear.volume({ ...p, bore: 0.0005 }), bored = gear.volume({ ...p, bore: 0.004 });
+  if (!(bored < solid)) throw new Error('bigger bore did not reduce gear volume');
+  const plate = CATALOG.hole_plate.params, pv = CATALOG.hole_plate.volume(plate), full = plate.x * plate.z * plate.t;
+  if (!(pv < full * 0.97)) throw new Error(`hole plate ${pv} vs solid ${full}`);
+  return out.join(', ');
+});
+
+let boxMeta;
+await test('import STL: Z-up -> Y-up, mm units, volume, centred', async () => {
+  const bytes = new TextEncoder().encode(boxStl(40, 20, 10)).buffer;
+  boxMeta = await importMesh('test-box.stl', bytes, { owner: 'tester' });
+  eq(boxMeta.unit, 'mm', 'unit');
+  const s = boxMeta.size;
+  if (Math.abs(s.x - 40) > 1e-4 || Math.abs(s.y - 10) > 1e-4 || Math.abs(s.z - 20) > 1e-4) throw new Error(`size ${JSON.stringify(s)}`);
+  if (Math.abs(boxMeta.volume - 8000) > 0.05) throw new Error(`volume ${boxMeta.volume}`);
+  const g = getCached(boxMeta.id).geometry; g.computeBoundingBox();
+  const c = g.boundingBox.getCenter(new (await import('three')).Vector3());
+  if (c.length() > 1e-6) throw new Error('not centred');
+  const o = newObject('custom', { params: { asset: boxMeta.id, unit: 'mm', scale: 1 } });
+  const m = massOf(o) * 1000;
+  if (Math.abs(m - 3.6) > 0.01) throw new Error(`mass ${m} g`);
+  return `${s.x}×${s.y}×${s.z} mm, ${boxMeta.volume.toFixed(0)} mm³, ${m.toFixed(2)} g`;
+});
+
+await test('import rejects junk, explains Thingiverse links, rewrites GitHub blobs', async () => {
+  let err = '';
+  try { await importMesh('notes.txt', new TextEncoder().encode('hi').buffer); } catch (e) { err = e.message; }
+  if (!/Unsupported|Couldn't|triangles/.test(err)) throw new Error(`junk accepted: ${err}`);
+  err = ''; try { normalizeUrl('https://www.thingiverse.com/thing:12345'); } catch (e) { err = e.message; }
+  if (!/Thingiverse/.test(err)) throw new Error('no thingiverse explanation');
+  eq(normalizeUrl('https://github.com/a/b/blob/main/x/y.stl'), 'https://raw.githubusercontent.com/a/b/main/x/y.stl');
+  return 'ok';
+});
+
+await test('simplify caps triangle count', () => {
+  // dense grid sheet: 200x200 cells = 80k triangles
+  const n = 200, pos = [], idx = [];
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) pos.push(i / n, Math.sin(i / 9) * 0.05, j / n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); }
+  const r = simplify(new Float32Array(pos), new Uint32Array(idx), 10000);
+  if (r.index.length / 3 > 10000) throw new Error(`${r.index.length / 3} tris`);
+  return `80000 -> ${r.index.length / 3} triangles`;
+});
+
+await test('import from URL (3MF sample from CDN)', async () => {
+  const s = SAMPLES.find((x) => x.url.endsWith('.3mf'));
+  const meta = await importFromUrl(s.url, { owner: 'tester' });
+  if (meta.triangles < 100) throw new Error(`${meta.triangles} triangles`);
+  await deleteAsset(meta.id);
+  return `${meta.name}: ${meta.triangles} tris, ${meta.size.x.toFixed(0)}×${meta.size.y.toFixed(0)}×${meta.size.z.toFixed(0)} ${meta.unit}`;
+});
+
+await test('imported part: CSG cut, export/import bundle round-trip', async () => {
+  const host = document.getElementById('host');
+  const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+  const a = newObject('custom', { id: 'IA', params: { asset: boxMeta.id, unit: 'mm', scale: 1 } });
+  const b = newObject('cylinder', { id: 'IB', params: { r: 0.003, h: 0.02 } });
+  const c = combine([a, b], 'subtract', () => 'IC');
+  const g = view.add(c);
+  let tris = 0; g.traverse((m) => { if (m.isMesh) tris += m.geometry.attributes.position.count / 3; });
+  view.dispose();
+  if (tris <= 12) throw new Error(`cut produced ${tris} tris`);
+  const content = { objects: [a] };
+  const bundle = await exportAssets(content);
+  if (!bundle[boxMeta.id]?.positions) throw new Error('asset not bundled');
+  await deleteAsset(boxMeta.id);
+  if (getCached(boxMeta.id)) throw new Error('cache not cleared');
+  eq(await preloadAssets(content), [boxMeta.id], 'missing after delete');
+  await importAssets(bundle, 'tester');
+  eq(await preloadAssets(content), [], 'restored');
+  return `cut ${tris} tris; bundle ${JSON.stringify(bundle).length} bytes`;
+});
+
+await test('physics: imported part and printed gear fall and rest on the floor', async () => {
+  const content = { settings: { terrain: 'flat' }, electronics: {}, objects: [
+    newObject('custom', { id: 'F1', position: { x: 0, y: 0.08, z: 0 }, params: { asset: boxMeta.id, unit: 'mm', scale: 2 } }),
+    newObject('gear', { id: 'F2', position: { x: 0.08, y: 0.1, z: 0 } }),
+  ] };
+  ensureElectronics(content);
+  content.electronics.code = 'void setup(){} void loop(){}';
+  const host = document.getElementById('host');
+  const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+  for (const o of content.objects) view.add(o);
+  const sim = new Simulation({ content, view, world: 'earth', terrain: 'flat' });
+  await sim.start();
+  for (let i = 0; i < 180; i++) sim.update(1 / 60);
+  const y1 = sim.parts.get('F1').group.position.y, y2 = sim.parts.get('F2').group.position.y;
+  sim.dispose(); view.dispose();
+  // box scaled x2 is 20 mm tall -> centre ~10 mm; gear 6 mm thick -> ~3 mm
+  if (Math.abs(y1 - 0.010) > 0.003 || Math.abs(y2 - 0.003) > 0.003) throw new Error(`rest heights ${y1.toFixed(4)}, ${y2.toFixed(4)}`);
+  await deleteAsset(boxMeta.id);
+  return `box rests at ${(y1 * 1000).toFixed(1)} mm, gear at ${(y2 * 1000).toFixed(1)} mm`;
+});
+
+// ---------------------------------------------------------------- stepper + gripper
+const { Hardware } = await import('../js/editor/electronics.js');
+function stepperRig(code, pins = { IN1: 8, IN2: 9, IN3: 10, IN4: 11 }) {
+  const content = { objects: [newObject('arduino', { id: 'U' }), newObject('stepper', { id: 'S' })], electronics: { controller: 'U', connections: { S: pins } } };
+  ensureElectronics(content);
+  let t = 0;
+  const hw = new Hardware(content, {}, { serial() {}, millis: () => t });
+  const sk = new Sketch(code, hw, CONTROLLERS.arduino);
+  return { hw, obj: content.objects[1], run(ms) { for (const end = t + ms; t <= end && !sk.done; t += 16) sk.step(t); }, now: () => t };
+}
+
+await test('stepper: Stepper.h steps decode to shaft position, with real timing', () => {
+  const r = stepperRig(`#include <Stepper.h>
+Stepper m(2048, 8, 10, 9, 11);
+long done1 = -1, done2 = -1;
+void setup() { m.setSpeed(10); m.step(512); done1 = millis(); m.step(-1024); done2 = millis(); }
+void loop() { delay(1000); }`);
+  r.run(1000);
+  const a = r.hw.stepperHalfSteps(r.obj); // after 1 s at 10 rpm: 2048*10/60 = 341 full steps
+  if (Math.abs(a - 682) > 14) throw new Error(`after 1 s: ${a} half-steps, want ~682`);
+  r.run(9000);
+  const b = r.hw.stepperHalfSteps(r.obj);
+  if (Math.abs(b + 1024) > 2) throw new Error(`end: ${b} half-steps, want -1024 (= +512 - 1024 full steps)`);
+  return `1 s -> ${a} half-steps (rpm-limited), end ${b}`;
+});
+
+await test('stepper: hand-written half-step sequence works, wrong pin order just buzzes', () => {
+  const r = stepperRig(`int P[4] = {8, 9, 10, 11};
+int SEQ[32] = {1,0,0,0, 1,1,0,0, 0,1,0,0, 0,1,1,0, 0,0,1,0, 0,0,1,1, 0,0,0,1, 1,0,0,1};
+void setup() { for (int i = 0; i < 4; i++) pinMode(P[i], OUTPUT); }
+int k = 0;
+void loop() { for (int i = 0; i < 4; i++) digitalWrite(P[i], SEQ[k * 4 + i]); k = (k + 1) % 8; delay(2); }`);
+  r.run(1000);
+  const raw = r.hw.stepperHalfSteps(r.obj);
+  if (raw < 400) throw new Error(`hand sequence moved ${raw}`);
+  const w = stepperRig(`#include <Stepper.h>
+Stepper m(2048, 8, 9, 10, 11);
+void setup() { m.setSpeed(10); m.step(400); }
+void loop() { delay(1000); }`);
+  w.run(4000);
+  const wrong = w.hw.stepperHalfSteps(w.obj);
+  if (Math.abs(wrong) > 4) throw new Error(`wrong order moved ${wrong}`);
+  return `hand sequence ${raw} half-steps/s; wrong pin order ${wrong}`;
+});
+
+await test('Blockly: stepper + gripper blocks generate compiling code', async () => {
+  const content = { objects: [newObject('arduino', { id: 'U' }), newObject('stepper', { id: 'S', name: 'Lift' }), newObject('gripper', { id: 'G', name: 'Claw' })],
+    electronics: { controller: 'U', codeMode: 'blocks', connections: { S: { IN1: 8, IN2: 9, IN3: 10, IN4: 11 }, G: { SIG: 3 } },
+      blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', x: 10, y: 10, inputs: { LOOP: { block: {
+        type: 'gripper_set', fields: { S: '180', C: 'G' }, next: { block: { type: 'stepper_step', fields: { C: 'S' },
+          inputs: { N: { shadow: { type: 'math_number', fields: { NUM: 512 } } }, RPM: { shadow: { type: 'math_number', fields: { NUM: 12 } } } } } } } } } }] } } } };
+  ensureElectronics(content);
+  const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
+  const { mountBlocks } = await import('../js/editor/blocks.js');
+  const code = await new Promise((res) => { mountBlocks(host, { content, onChange: (c) => res(c) }); });
+  host.remove();
+  const e = check(code);
+  if (e) throw new Error(`${e.message}\n${code}`);
+  for (const want of ['#include <Stepper.h>', 'Stepper stepper_S(2048, 8, 10, 9, 11);', 'servo_G.attach(3);', 'servo_G.write(180);', 'stepper_S.step(512);'])
+    if (!code.includes(want)) throw new Error(`missing "${want}" in\n${code}`);
+  return 'ok';
+});
+
+async function runSim(content, seconds, each) {
+  ensureElectronics(content);
+  content.settings ||= { terrain: 'flat' };
+  const host = document.getElementById('host');
+  const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+  for (const o of content.objects) view.add(o);
+  let serial = '';
+  const errors = [];
+  const sim = new Simulation({ content, view, world: 'earth', terrain: content.settings.terrain || 'flat', onBattle: () => {}, onSerial: (t) => { serial += t; }, onError: (e) => errors.push(e.message) });
+  await sim.start();
+  for (let i = 0; i < seconds * 60; i++) { sim.update(1 / 60); each?.(sim, i / 60); }
+  const out = { sim, serial, errors };
+  return { ...out, done() { sim.dispose(); view.dispose(); } };
+}
+
+await test('physics: stepper turns an arm to the commanded angle', async () => {
+  const content = { objects: [
+    newObject('plate', { id: 'B', position: { x: 0, y: 0.003, z: 0 }, params: { x: 0.08, y: 0.006, z: 0.08 }, fixed: true }),
+    newObject('arduino', { id: 'U', position: { x: -0.02, y: 0.0068, z: 0 } }),
+    newObject('stepper', { id: 'S', position: { x: 0.02, y: 0.08, z: 0 }, fixed: true }),
+    newObject('box', { id: 'A', position: { x: 0.045, y: 0.088, z: 0.02 }, params: { x: 0.006, y: 0.006, z: 0.05 }, attach: { to: 'S' } }),
+  ], electronics: { controller: 'U', connections: { S: { IN1: 8, IN2: 9, IN3: 10, IN4: 11 } },
+    code: `#include <Stepper.h>
+Stepper m(2048, 8, 10, 9, 11);
+void setup() { m.setSpeed(12); m.step(512); }
+void loop() { delay(1000); }` } };
+  const r = await runSim(content, 4);
+  const b = r.sim.bindings.find((x) => x.kind === 'stepper');
+  const ang = b.angle * 180 / Math.PI;
+  const armQ = r.sim.parts.get('A').group.quaternion.clone();
+  r.done();
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  if (Math.abs(ang - 90) > 3) throw new Error(`shaft at ${ang.toFixed(1)}°, want 90°`);
+  const armTurned = 2 * Math.acos(Math.min(1, Math.abs(armQ.w))) * 180 / Math.PI;
+  if (Math.abs(armTurned - 90) > 4) throw new Error(`arm turned ${armTurned.toFixed(1)}°`);
+  return `shaft ${ang.toFixed(1)}°, arm ${armTurned.toFixed(1)}°`;
+});
+
+await test('physics: two-stepper robot drives forward slowly and straight', async () => {
+  const P = (x, y, z) => ({ x, y, z });
+  const content = { objects: [
+    newObject('plate', { id: 'C', position: P(0, 0.047, 0), params: { x: 0.12, y: 0.006, z: 0.14 } }),
+    newObject('stepper', { id: 'SL', position: P(0.025, 0.030, 0.03) }),
+    newObject('stepper', { id: 'SR', position: P(-0.025, 0.030, 0.03), rotation: P(0, 180, 0), props: { invert: true } }),
+    newObject('wheel', { id: 'WL', position: P(0.0575, 0.038, 0.03), attach: { to: 'SL' } }),
+    newObject('wheel', { id: 'WR', position: P(-0.0575, 0.038, 0.03), rotation: P(0, 180, 0), attach: { to: 'SR' } }),
+    newObject('caster', { id: 'CS', position: P(0, 0.022, -0.05), params: { r: 0.022 } }),
+    newObject('arduino', { id: 'U', position: P(0, 0.0508, -0.02) }),
+  ], electronics: { controller: 'U', connections: { SL: { IN1: 2, IN2: 3, IN3: 4, IN4: 5 }, SR: { IN1: 8, IN2: 9, IN3: 10, IN4: 11 } },
+    code: `#include <Stepper.h>
+Stepper left(2048, 2, 4, 3, 5);
+Stepper right(2048, 8, 10, 9, 11);
+void setup() { left.setSpeed(30); right.setSpeed(30); }
+void loop() { left.step(1); right.step(1); }` } };
+  let start = null;
+  const r = await runSim(content, 6, (sim, t) => { if (!start && t > 0.5) start = sim.focusPoint().clone(); });
+  const end = r.sim.focusPoint().clone();
+  r.done();
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  const dz = end.z - start.z, dx = end.x - start.x;
+  // 30 rpm per call, two calls per loop -> ~15 rpm each = 1.57 rad/s * 0.033 m = 5.2 cm/s
+  if (dz < 0.15 || Math.abs(dx) > 0.03) throw new Error(`moved dz=${dz.toFixed(3)} dx=${dx.toFixed(3)}`);
+  return `dz=${(dz * 100).toFixed(1)} cm in 5.5 s (${(dz / 5.5 * 100).toFixed(1)} cm/s), dx=${(dx * 100).toFixed(1)} cm`;
+});
+
+function gripRig(closeIt) {
+  const P = (x, y, z) => ({ x, y, z });
+  // stepper on a fixed post; gripper hangs from its shaft, fingers around a block on the floor
+  return { objects: [
+    newObject('arduino', { id: 'U', position: P(-0.06, 0.2, 0), fixed: true }),
+    newObject('stepper', { id: 'S', position: P(0, 0.08, 0), fixed: true }),
+    newObject('gripper', { id: 'G', position: P(0.04, 0.02, -0.026), attach: { to: 'S' } }),
+    newObject('box', { id: 'X', position: P(0.04, 0.0101, 0), params: { x: 0.02, y: 0.02, z: 0.02 }, color: '#f59e0b' }),
+  ], electronics: { controller: 'U', connections: { S: { IN1: 8, IN2: 9, IN3: 10, IN4: 11 }, G: { SIG: 3 } },
+    code: `#include <Servo.h>
+#include <Stepper.h>
+Servo claw;
+Stepper lift(2048, 8, 10, 9, 11);
+void setup() {
+  claw.attach(3);
+  claw.write(0);
+  delay(300);
+  ${closeIt ? 'claw.write(180);' : ''}
+  delay(1200);
+  lift.setSpeed(10);
+  lift.step(512);
+}
+void loop() { delay(1000); }` } };
+}
+const jawGap = (sim) => {
+  const g = sim.grippers[0];
+  const [a, b] = g.jaws.map((j) => j.body.translation());
+  return Math.abs((a.x - b.x) * g.axis.x + (a.y - b.y) * g.axis.y + (a.z - b.z) * g.axis.z) - 0.004; // along the slide axis
+};
+
+await test('gripper: fingers close on a block and stop at its width', async () => {
+  let gapAt1s = null;
+  const r = await runSim(gripRig(true), 1.4, (sim, t) => { if (gapAt1s == null && t >= 1.3) gapAt1s = jawGap(sim); });
+  const bodies = new Set([...r.sim.parts.values()].map((p) => p.body.handle)).size;
+  r.done();
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  if (Math.abs(gapAt1s - 0.02) > 0.002) throw new Error(`gap ${(gapAt1s * 1000).toFixed(1)} mm, want ~20 (block width)`);
+  return `gap ${(gapAt1s * 1000).toFixed(1)} mm on a 20 mm block; ${bodies} part bodies`;
+});
+
+await test('gripper: holds the block while the stepper lifts it (and drops nothing when open)', async () => {
+  const held = await runSim(gripRig(true), 5);
+  const yHeld = held.sim.parts.get('X').group.position.y, gap = jawGap(held.sim);
+  held.done();
+  const open = await runSim(gripRig(false), 5);
+  const yOpen = open.sim.parts.get('X').group.position.y;
+  open.done();
+  if (yHeld < 0.05) throw new Error(`held block only at y=${(yHeld * 1000).toFixed(0)} mm (gap ${(gap * 1000).toFixed(1)})`);
+  if (yOpen > 0.015) throw new Error(`open gripper still lifted the block to ${(yOpen * 1000).toFixed(0)} mm`);
+  return `gripped: block lifted to ${(yHeld * 1000).toFixed(0)} mm; open: stays at ${(yOpen * 1000).toFixed(0)} mm`;
+});
+
+await test('gripper on a servo arm: grabs and swings the block up', async () => {
+  const P = (x, y, z) => ({ x, y, z });
+  // servo on its side (shaft along -X), gripper hanging below the horn
+  const content = { objects: [
+    newObject('arduino', { id: 'U', position: P(0.1, 0.2, 0), fixed: true }),
+    newObject('servo', { id: 'SV', position: P(0, 0.08, 0), rotation: P(0, 0, 90), fixed: true }),
+    newObject('gripper', { id: 'G', position: P(-0.03, 0.02, -0.026), attach: { to: 'SV' } }),
+    newObject('box', { id: 'X', position: P(-0.03, 0.0101, 0), params: { x: 0.02, y: 0.02, z: 0.02 } }),
+  ], electronics: { controller: 'U', connections: { SV: { SIG: 5 }, G: { SIG: 3 } },
+    code: `#include <Servo.h>
+Servo claw, arm;
+void setup() {
+  arm.attach(5); arm.write(90);
+  claw.attach(3); claw.write(0);
+  delay(500);
+  claw.write(180);
+  delay(1000);
+  for (int a = 90; a >= 20; a--) { arm.write(a); delay(15); }
+}
+void loop() { delay(1000); }` } };
+  let sagMax = 0;
+  const r = await runSim(content, 4, (sim, t) => {
+    if (t < 0.5) { const b = sim.bindings[0]; sagMax = Math.max(sagMax, Math.abs(sim.shaftAngle(b))); }
+  });
+  const y = r.sim.parts.get('X').group.position.y;
+  r.done();
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  if (sagMax > 0.06) throw new Error(`servo arm sagged ${(sagMax * 57.3).toFixed(1)}° while holding still`);
+  if (y < 0.03) throw new Error(`block only at y=${(y * 1000).toFixed(0)} mm`);
+  return `max sag ${(sagMax * 57.3).toFixed(1)}°, block raised to ${(y * 1000).toFixed(0)} mm`;
+});
+
+// ---------------------------------------------------------------- round 1: arrays, OLED, knob, encoder
+function benchRig(objects, connections, code, sensors = {}) {
+  const content = { objects: [newObject('arduino', { id: 'U' }), ...objects], electronics: { controller: 'U', connections } };
+  ensureElectronics(content);
+  let t = 0, serial = '';
+  const hw = new Hardware(content, sensors, { serial: (s) => { serial += s; }, millis: () => t });
+  const sk = new Sketch(code, hw, CONTROLLERS.arduino);
+  return { hw, sk, content, get serial() { return serial; }, run(ms, each) { for (const end = t + ms; t <= end && !sk.done; t += 16) { each?.(t); sk.step(t); } } };
+}
+
+await test('interpreter: 2-D arrays (init, assign, ++, sizeof, pass to function)', () => {
+  const r = benchRig([], {}, `int grid[3][4];
+byte k[2][3] = {{1, 2, 3}, {4, 5, 6}};
+int sumRow(int m[][3], int row) { int s = 0; for (int i = 0; i < 3; i++) s += m[row][i]; return s; }
+void setup() {
+  Serial.begin(9600);
+  grid[1][2] = 5; grid[1][2]++; grid[2][3] += 10;
+  int total = 0;
+  for (int r = 0; r < 2; r++) for (int c = 0; c < 3; c++) total += k[r][c];
+  Serial.println(grid[1][2]); Serial.println(grid[2][3]); Serial.println(total);
+  Serial.println(sizeof(k)); Serial.println(sizeof(k[0])); Serial.println(sumRow(k, 1));
+}
+void loop() { delay(1000); }`);
+  r.run(50);
+  const lines = r.serial.trim().split('\n').map((s) => s.trim());
+  if (lines.join(',') !== '6,10,21,6,3,15') throw new Error(lines.join(','));
+  return lines.join(',');
+});
+
+await test('OLED: Adafruit_SSD1306 draws text and shapes, only after display()', () => {
+  const objs = [newObject('oled', { id: 'D' })];
+  const conns = { D: { SDA: 18, SCL: 19 } };
+  const code = (show) => `#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#define W 128
+Adafruit_SSD1306 display(W, 64, &Wire, -1);
+void setup() {
+  Serial.begin(9600);
+  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) { Serial.println(F("no oled")); for (;;); }
+  display.clearDisplay();
+  display.setTextColor(SSD1306_WHITE);
+  display.setCursor(0, 0);
+  display.print("H");
+  display.fillRect(100, 40, 10, 5, WHITE);
+  display.drawCircle(64, 32, 10, WHITE);
+  ${show ? 'display.display();' : ''}
+  Serial.println(display.width());
+}
+void loop() { delay(1000); }`;
+  const r = benchRig(objs, conns, code(true));
+  r.run(50);
+  const dev = r.hw.oleds.get('D');
+  const at = (x, y) => dev.screen[y * 128 + x];
+  // 'H' = columns 0x7F,0x08,0x08,0x08,0x7F: full left/right columns, crossbar on row 3
+  const H = at(0, 0) && at(0, 6) && !at(0, 7) && at(4, 0) && at(2, 3) && !at(2, 2);
+  const rect = at(100, 40) && at(109, 44) && !at(110, 44);
+  const circle = at(74, 32) && at(64, 22) && !at(64, 32);
+  if (!H || !rect || !circle) throw new Error(`H=${!!H} rect=${!!rect} circle=${!!circle}`);
+  if (!r.serial.includes('128')) throw new Error(r.serial);
+  const r2 = benchRig(objs, conns, code(false));
+  r2.run(50);
+  if (r2.hw.oleds.get('D').screen.some((v) => v)) throw new Error('drew without display()');
+  const r3 = benchRig(objs, { D: { SDA: 2, SCL: 4 } }, code(true)); // miswired: begin() fails
+  r3.run(50);
+  if (!r3.serial.includes('no oled')) throw new Error('begin() should fail when SDA/SCL are miswired');
+  return 'text, shapes, display() and miswiring behave like the real module';
+});
+
+await test('potentiometer: analogRead follows the knob, map() to a servo angle', () => {
+  let knob = 25;
+  const r = benchRig([newObject('potentiometer', { id: 'P' })], { P: { SIG: 14 } }, `void setup() { Serial.begin(9600); }
+void loop() { Serial.println(analogRead(A0)); delay(100); }`, { potValue: () => knob });
+  r.run(120); knob = 100; r.run(100);
+  const v = r.serial.trim().split('\n').map(Number);
+  if (v[0] !== 256 || v[v.length - 1] !== 1023) throw new Error(v.join(','));
+  return `25% -> ${v[0]}, 100% -> ${v[v.length - 1]}`;
+});
+
+await test('auto-wire: encoder A channels get the interrupt pins, OLED gets I2C, knob gets analog', () => {
+  const content = { objects: [newObject('arduino', { id: 'U' }), newObject('motor_enc', { id: 'M1' }), newObject('motor_enc', { id: 'M2' }),
+    newObject('oled', { id: 'D' }), newObject('potentiometer', { id: 'P' })], electronics: { controller: 'U', connections: {} } };
+  autoWire(content);
+  const c = content.electronics.connections;
+  const aPins = [c.M1.A, c.M2.A].sort().join(',');
+  if (aPins !== '2,3') throw new Error(`encoder A pins ${aPins}`);
+  if (c.D.SDA !== 18 || c.D.SCL !== 19) throw new Error(`OLED ${JSON.stringify(c.D)}`);
+  if (c.P.SIG < 14 || c.P.SIG === 18 || c.P.SIG === 19) throw new Error(`pot on ${c.P.SIG}`);
+  const v = validate(content);
+  if (!v.ok) throw new Error(v.issues.map((i) => i.text).join('; '));
+  return JSON.stringify(c);
+});
+
+await test('Blockly: knob, encoder and OLED blocks generate compiling code', async () => {
+  const content = { objects: [newObject('arduino', { id: 'U' }), newObject('motor_enc', { id: 'M', name: 'Left' }), newObject('oled', { id: 'D' }), newObject('potentiometer', { id: 'P' })],
+    electronics: { controller: 'U', codeMode: 'blocks', connections: { M: { IN1: 5, IN2: 6, A: 2, B: 4 }, D: { SDA: 18, SCL: 19 }, P: { SIG: 14 } },
+      blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', x: 10, y: 10, inputs: { LOOP: { block: {
+        type: 'oled_line', fields: { L: '2' }, inputs: { V: { block: { type: 'encoder_count', fields: { C: 'M' } } } },
+        next: { block: { type: 'oled_line', fields: { L: '3' }, inputs: { V: { block: { type: 'pot_value', fields: { C: 'P' } } } },
+          next: { block: { type: 'encoder_reset', fields: { C: 'M' } } } } } } } } }] } } } };
+  ensureElectronics(content);
+  const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
+  const { mountBlocks } = await import('../js/editor/blocks.js');
+  const code = await new Promise((res) => { mountBlocks(host, { content, onChange: (c) => res(c) }); });
+  host.remove();
+  const e = check(code);
+  if (e) throw new Error(`${e.message}\n${code}`);
+  for (const want of ['#include <Adafruit_SSD1306.h>', 'volatile long enc_M = 0;', 'attachInterrupt(digitalPinToInterrupt(2), enc_M_pulse, RISING);', 'display.print(enc_M);', 'analogRead(14)'])
+    if (!code.includes(want)) throw new Error(`missing "${want}" in\n${code}`);
+  // and it runs: the OLED shows the count
+  const r = benchRig(content.objects.slice(1), content.electronics.connections, code, { potValue: () => 50 });
+  r.run(100);
+  if (r.sk.error) throw r.sk.error;
+  if (!r.hw.oleds.get('D').screen.some((v) => v)) throw new Error('OLED stayed blank');
+  return 'ok';
+});
+
+await test('encoder motor: interrupt counting matches the wheel, both directions', async () => {
+  const mk = (fwd) => ({ objects: [
+    newObject('arduino', { id: 'U', position: { x: -0.08, y: 0.2, z: 0 }, fixed: true }),
+    newObject('motor_enc', { id: 'M', position: { x: 0, y: 0.1, z: 0 }, fixed: true }),
+    newObject('wheel', { id: 'W', position: { x: 0.045, y: 0.1, z: 0 }, attach: { to: 'M' } }),
+  ], electronics: { controller: 'U', connections: { M: { IN1: 5, IN2: 6, A: 2, B: 4 } },
+    code: `volatile long count = 0;
+void onPulse() { if (digitalRead(4) == HIGH) count--; else count++; }
+void setup() { Serial.begin(9600); attachInterrupt(digitalPinToInterrupt(2), onPulse, RISING); analogWrite(${fwd ? 5 : 6}, 255); }
+void loop() { delay(100); }` } });
+  const out = [];
+  for (const fwd of [true, false]) {
+    let count = 0;
+    const r = await runSim(mk(fwd), 1.5);
+    const b = r.sim.bindings[0];
+    count = r.sim.sketch.global.lookup('count').value;
+    const turns = b.angle / (2 * Math.PI);
+    r.done();
+    if (r.errors.length) throw new Error(r.errors.join('; '));
+    if (Math.abs(count - turns * 360) > 30 || Math.abs(turns) < 1) // ISRs see the shaft one 16 ms frame late throw new Error(`count ${count} vs ${(turns * 360).toFixed(1)} expected (${turns.toFixed(2)} turns)`);
+    if (fwd !== count > 0) throw new Error(`direction: ${fwd ? 'forward' : 'reverse'} gave ${count}`);
+    out.push(`${fwd ? 'fwd' : 'rev'} ${count} counts = ${turns.toFixed(2)} turns`);
+  }
+  return out.join('; ');
+});
+
+await test('attachInterrupt: Uno interrupt-number rules', () => {
+  const bad = benchRig([], {}, `void f() {} void setup() { attachInterrupt(2, f, RISING); } void loop() {}`);
+  try { bad.run(20); } catch {}
+  if (!/only pins 2 and 3/.test(bad.sk.error?.message)) throw new Error(`expected an interrupt-number error, got ${bad.sk.error?.message}`);
+  return bad.sk.error.message.slice(0, 80) + '…';
+});
+
+// ---------------------------------------------------------------- round 2: serial input, NeoPixel, MPU6050, flipper
+await test('Serial input: readStringUntil, parseInt, available/read', () => {
+  const r = benchRig([], {}, `void setup() { Serial.begin(9600); }
+void loop() {
+  if (Serial.available()) {
+    String cmd = Serial.readStringUntil('\\n');
+    cmd.trim();
+    if (cmd.startsWith("add")) { Serial.print("sum="); Serial.println(cmd.substring(4).toInt() + 1); }
+    else if (cmd == "num") { int a = Serial.parseInt(); int b = Serial.parseInt(); Serial.print("ab="); Serial.println(a * b); }
+    else { Serial.print("got:"); Serial.println(cmd); }
+  }
+  delay(10);
+}`);
+  r.run(50);
+  r.hw.rx = 'hello \n';
+  r.run(50);
+  r.hw.rx = 'add 41\n';
+  r.run(50);
+  r.hw.rx = 'num\n6 x 7\n';
+  r.run(80);
+  const s = r.serial;
+  if (!s.includes('got:hello') || !s.includes('sum=42') || !s.includes('ab=42')) throw new Error(JSON.stringify(s));
+  return JSON.stringify(s.trim());
+});
+
+await test('NeoPixel: setPixelColor/fill/ColorHSV/brightness reach the strip on show()', () => {
+  const r = benchRig([newObject('neopixel', { id: 'N' })], { N: { DIN: 6 } }, `#include <Adafruit_NeoPixel.h>
+Adafruit_NeoPixel strip(8, 6, NEO_GRB + NEO_KHZ800);
+void setup() {
+  strip.begin();
+  strip.setPixelColor(0, 255, 0, 0);
+  strip.setPixelColor(1, strip.Color(0, 0, 255));
+  strip.setPixelColor(2, strip.ColorHSV(21845)); // 1/3 of the wheel = green
+  strip.show();
+  strip.setPixelColor(3, 255, 255, 255); // not shown yet
+}
+void loop() { delay(100); }`);
+  r.run(50);
+  const px = r.hw.pixels.get(6).map((c) => c.map(Math.round).join('/'));
+  if (px[0] !== '255/0/0' || px[1] !== '0/0/255' || px[2] !== '0/255/0' || px[3] !== '0/0/0') throw new Error(px.join(' '));
+  const r2 = benchRig([newObject('neopixel', { id: 'N' })], { N: { DIN: 6 } }, `#include <Adafruit_NeoPixel.h>
+Adafruit_NeoPixel strip(8, 6, NEO_GRB + NEO_KHZ800);
+void setup() { strip.begin(); strip.setBrightness(51); strip.fill(strip.Color(200, 100, 0), 2, 3); strip.show(); }
+void loop() { delay(100); }`);
+  r2.run(50);
+  const q = r2.hw.pixels.get(6).map((c) => c.map(Math.round).join('/'));
+  if (q[1] !== '0/0/0' || q[2] !== '40/20/0' || q[4] !== '40/20/0' || q[5] !== '0/0/0') throw new Error(q.join(' '));
+  return `${px.slice(0, 4).join(' ')} | dimmed fill ${q[2]}`;
+});
+
+function imuRig(code, rotX = 0) {
+  return { objects: [
+    newObject('arduino', { id: 'U', position: { x: -0.08, y: 0.2, z: 0 }, fixed: true }),
+    newObject('imu', { id: 'I', position: { x: 0, y: 0.05, z: 0 }, rotation: { x: rotX, y: 0, z: 0 }, fixed: true }),
+  ], electronics: { controller: 'U', connections: { I: { SDA: 18, SCL: 19 } }, code } };
+}
+await test('MPU6050 (Adafruit library): gravity and tilt read correctly', async () => {
+  const code = `#include <Adafruit_MPU6050.h>
+Adafruit_MPU6050 mpu;
+void setup() { Serial.begin(9600); if (!mpu.begin()) Serial.println("NOPE"); }
+void loop() {
+  sensors_event_t a, g, t;
+  mpu.getEvent(&a, &g, &t);
+  Serial.print(a.acceleration.z, 2); Serial.print(" ");
+  Serial.println(atan2(a.acceleration.y, a.acceleration.z) * RAD_TO_DEG, 1);
+  delay(200);
+}`;
+  const out = [];
+  for (const rot of [0, -30]) {
+    const r = await runSim(imuRig(code, rot), 1);
+    const last = r.serial.trim().split('\n').pop().split(' ').map(Number);
+    r.done();
+    if (r.errors.length || r.serial.includes('NOPE')) throw new Error(r.errors.join(';') + r.serial);
+    const [az, pitch] = last;
+    const wantPitch = -rot;
+    if (Math.abs(pitch - wantPitch) > 1.5 || Math.abs(az - 9.81 * Math.cos(rot * Math.PI / 180)) > 0.15) throw new Error(`rot ${rot}: az ${az}, pitch ${pitch}`);
+    out.push(`tilt ${-rot}° -> az ${az}, pitch ${pitch}°`);
+  }
+  return out.join('; ');
+});
+
+await test('MPU6050 raw registers over Wire: WHO_AM_I, sleep until woken, 16384 LSB/g', async () => {
+  const code = `#include <Wire.h>
+int16_t readAz() {
+  Wire.beginTransmission(0x68); Wire.write(0x3F); Wire.endTransmission(false);
+  Wire.requestFrom(0x68, 2, true);
+  return Wire.read() << 8 | Wire.read();
+}
+void setup() {
+  Serial.begin(9600);
+  Wire.begin();
+  Wire.beginTransmission(0x68); Wire.write(0x75); Wire.endTransmission(false);
+  Wire.requestFrom(0x68, 1, true);
+  Serial.print("who "); Serial.println(Wire.read(), HEX);
+  Serial.print("asleep "); Serial.println(readAz());
+  Wire.beginTransmission(0x68); Wire.write(0x6B); Wire.write(0); Wire.endTransmission(true);
+  delay(50);
+  Serial.print("awake "); Serial.println(readAz());
+  Wire.beginTransmission(0x29); byte err = Wire.endTransmission();
+  Serial.print("nobody "); Serial.println(err);
+}
+void loop() { delay(1000); }`;
+  const r = await runSim(imuRig(code), 0.5);
+  const s = r.serial;
+  r.done();
+  const awake = +(/awake (-?\d+)/.exec(s)?.[1]);
+  if (!/who 68/.test(s) || !/asleep 0\b/.test(s) || Math.abs(awake - 16384) > 200 || !/nobody 2/.test(s)) throw new Error(JSON.stringify(s));
+  return s.trim().replace(/\n/g, ' | ');
+});
+
+await test('MPU6050 gyro: Z rate matches a spinning turntable', async () => {
+  const P = (x, y, z) => ({ x, y, z });
+  // DC motor standing up (shaft vertical) spinning a disc with the IMU on it
+  const content = { objects: [
+    newObject('arduino', { id: 'U', position: P(-0.1, 0.2, 0), fixed: true }),
+    newObject('motor_dc', { id: 'M', position: P(0, 0.03, 0), rotation: P(0, 0, 90), fixed: true }),
+    newObject('cylinder', { id: 'T', position: P(0, 0.06, 0), params: { r: 0.03, h: 0.004 }, attach: { to: 'M' } }),
+    newObject('imu', { id: 'I', position: P(0.012, 0.0628, 0) }),
+  ], electronics: { controller: 'U', connections: { M: { IN1: 5, IN2: 6 }, I: { SDA: 18, SCL: 19 } },
+    code: `#include <Adafruit_MPU6050.h>
+Adafruit_MPU6050 mpu;
+void setup() { Serial.begin(9600); mpu.begin(); analogWrite(5, 80); }
+void loop() { sensors_event_t a, g, t; mpu.getEvent(&a, &g, &t); Serial.println(g.gyro.z, 3); delay(100); }` } };
+  let spin = 0;
+  let same = null;
+  const r = await runSim(content, 1.5, (sim) => { spin = sim.bindings[0].bodyP.angvel().y; same = sim.parts.get('I').body === sim.bindings[0].bodyP ? 'turntable' : sim.parts.get('I').body === sim.bindings[0].bodyM ? 'motor' : 'own'; });
+  const gz = +r.serial.trim().split('\n').pop();
+  r.done();
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  if (Math.abs(spin) < 1 || Math.abs(gz - spin) > 0.15 * Math.abs(spin)) throw new Error(`gyro z ${gz} vs actual ${spin.toFixed(3)} rad/s (imu body: ${same}) ${r.serial.slice(-80)}`);
+  return `gyro z ${gz} rad/s, turntable ${spin.toFixed(2)} rad/s`;
+});
+
+await test('flipper: launches the block on its plate, not the one beside it', async () => {
+  const P = (x, y, z) => ({ x, y, z });
+  const content = { objects: [
+    newObject('arduino', { id: 'U', position: P(-0.15, 0.2, 0), fixed: true }),
+    newObject('weapon_flipper', { id: 'F', position: P(0, 0.0001, 0), fixed: true }),
+    newObject('box', { id: 'ON', position: P(0, 0.034, 0.035), params: { x: 0.03, y: 0.03, z: 0.03 } }),
+    newObject('box', { id: 'OFF', position: P(0.15, 0.015, 0.03), params: { x: 0.03, y: 0.03, z: 0.03 } }),
+  ], electronics: { controller: 'U', connections: { F: { FIRE: 7 } },
+    code: `void setup() { pinMode(7, OUTPUT); delay(500); digitalWrite(7, HIGH); delay(300); digitalWrite(7, LOW); } void loop() { delay(1000); }` } };
+  let maxOn = 0, maxOff = 0;
+  const r = await runSim(content, 1.4, (sim) => {
+    maxOn = Math.max(maxOn, sim.parts.get('ON').body.translation().y);
+    maxOff = Math.max(maxOff, sim.parts.get('OFF').body.translation().y);
+  });
+  r.done();
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  if (maxOn < 0.12 || maxOff > 0.03) throw new Error(`on-plate peak ${(maxOn * 1000).toFixed(0)} mm, other ${(maxOff * 1000).toFixed(0)} mm`);
+  return `launched to ${(maxOn * 1000).toFixed(0)} mm; neighbour stayed at ${(maxOff * 1000).toFixed(0)} mm`;
+});
+
+await test('Blockly: NeoPixel and gyro blocks generate code that runs', async () => {
+  const content = { objects: [newObject('arduino', { id: 'U' }), newObject('neopixel', { id: 'N', params: { count: 5 } }), newObject('imu', { id: 'I' })],
+    electronics: { controller: 'U', codeMode: 'blocks', connections: { N: { DIN: 6 }, I: { SDA: 18, SCL: 19 } },
+      blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', x: 10, y: 10, inputs: { LOOP: { block: {
+        type: 'pixel_fill', fields: { C: 'N' }, inputs: { R: { block: { type: 'math_number', fields: { NUM: 9 } } }, G: { block: { type: 'math_number', fields: { NUM: 0 } } }, B: { block: { type: 'math_number', fields: { NUM: 0 } } } },
+        next: { block: { type: 'pixel_set', fields: { C: 'N' }, inputs: { I: { block: { type: 'math_number', fields: { NUM: 4 } } }, R: { block: { type: 'math_number', fields: { NUM: 0 } } },
+          G: { block: { type: 'imu_value', fields: { W: '0' } } }, B: { block: { type: 'math_number', fields: { NUM: 7 } } } } } } } } } }] } } } };
+  ensureElectronics(content);
+  const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
+  const { mountBlocks } = await import('../js/editor/blocks.js');
+  const code = await new Promise((res) => { mountBlocks(host, { content, onChange: (c) => res(c) }); });
+  host.remove();
+  const e = check(code);
+  if (e) throw new Error(`${e.message}\n${code}`);
+  for (const want of ['Adafruit_NeoPixel strip_N(5, 6, NEO_GRB + NEO_KHZ800);', 'strip_N.setPixelColor(4, 0, imuRead(0), 7);', 'float imuRead(int what)'])
+    if (!code.includes(want)) throw new Error(`missing "${want}" in\n${code}`);
+  const r = benchRig(content.objects.slice(1), content.electronics.connections, code, { imu: () => ({ acc: { x: 0, y: 0, z: 9.8 }, gyro: { x: 0, y: 0, z: 0 } }) });
+  r.run(100);
+  if (r.sk.error) throw r.sk.error;
+  const px = r.hw.pixels.get(6).map((c) => c.map(Math.round).join('/'));
+  if (px[0] !== '9/0/0' || px[4] !== '0/0/7') throw new Error(px.join(' '));
+  return px.join(' ');
+});
+
+// ---------------------------------------------------------------- round 3: IR remote, flamethrower
+await test('IR remote: IRremote new API and classic IRrecv API decode NEC presses', () => {
+  const objs = [newObject('ir_receiver', { id: 'R' })];
+  const r = benchRig(objs, { R: { OUT: 2 } }, `#include <IRremote.hpp>
+void setup() { Serial.begin(9600); IrReceiver.begin(2, ENABLE_LED_FEEDBACK); }
+void loop() {
+  if (IrReceiver.decode()) {
+    Serial.print(IrReceiver.decodedIRData.command, HEX);
+    if (IrReceiver.decodedIRData.flags & IRDATA_FLAGS_IS_REPEAT) Serial.print("r");
+    Serial.print(" ");
+    IrReceiver.resume();
+  }
+  delay(20);
+}`);
+  r.run(40); r.hw.irSend(0x18); r.run(60); r.hw.irSend(0x18, true); r.run(60); r.hw.irSend(0x1C); r.run(60);
+  if (r.serial.trim() !== '18 18r 1C') throw new Error(JSON.stringify(r.serial));
+  const c = benchRig(objs, { R: { OUT: 2 } }, `#include <IRremote.h>
+IRrecv irrecv(2);
+decode_results results;
+void setup() { Serial.begin(9600); irrecv.enableIRIn(); }
+void loop() { if (irrecv.decode(&results)) { Serial.println(results.value, HEX); irrecv.resume(); } delay(20); }`);
+  c.run(40); c.hw.irSend(0x18); c.run(60); c.hw.irSend(0x45, true); c.run(60);
+  const lines = c.serial.trim().split('\n').map((s) => s.trim());
+  if (lines[0] !== 'FF18E7' || lines[1] !== 'FFFFFFFF') throw new Error(lines.join(','));
+  const unwired = benchRig(objs, {}, `void setup() { Serial.begin(9600); IrReceiver.begin(2); } void loop() { if (IrReceiver.decode()) { Serial.print("X"); IrReceiver.resume(); } delay(20); }`);
+  unwired.run(40); unwired.hw.irSend(0x18); unwired.run(60);
+  if (unwired.serial.includes('X')) throw new Error('unwired receiver got a code');
+  return `new API "${r.serial.trim()}", classic ${lines.join(' ')}`;
+});
+
+await test('Blockly: remote button + flamethrower blocks', async () => {
+  const content = { objects: [newObject('arduino', { id: 'U' }), newObject('ir_receiver', { id: 'R' }), newObject('weapon_flame', { id: 'F' })],
+    electronics: { controller: 'U', codeMode: 'blocks', connections: { R: { OUT: 2 }, F: { FIRE: 7 } },
+      blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', x: 10, y: 10, inputs: { LOOP: { block: {
+        type: 'controls_if', inputs: { IF0: { block: { type: 'ir_pressed', fields: { K: '0x1C' } } }, DO0: { block: { type: 'weapon_flame', fields: { C: 'F', S: 'HIGH' } } } } } } } }] } } } };
+  ensureElectronics(content);
+  const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
+  const { mountBlocks } = await import('../js/editor/blocks.js');
+  const code = await new Promise((res) => { mountBlocks(host, { content, onChange: (c) => res(c) }); });
+  host.remove();
+  const e = check(code);
+  if (e) throw new Error(`${e.message}\n${code}`);
+  const r = benchRig(content.objects.slice(1), content.electronics.connections, code);
+  r.run(100);
+  if (r.hw.values.get(7)) throw new Error('flame on before OK was pressed');
+  r.hw.irSend(0x18); r.run(60);
+  if (r.hw.values.get(7)) throw new Error('flame on after the wrong button');
+  r.hw.irSend(0x1C); r.run(60);
+  if (r.sk.error) throw r.sk.error;
+  if (r.hw.values.get(7) !== 255) throw new Error(`OK did not light the flamethrower\n${code}`);
+  return 'OK button -> digitalWrite(7, HIGH)';
+});
+
+await test('flamethrower: burns the opponent in front, not behind', async () => {
+  const P = (x, y, z) => ({ x, y, z });
+  const content = { settings: { terrain: 'arena' }, objects: [
+    newObject('arduino', { id: 'U', position: P(-0.06, 0.2, -0.4), fixed: true }),
+    newObject('weapon_flame', { id: 'F', position: P(0, 0.05, -0.4), fixed: true }),
+  ], electronics: { controller: 'U', connections: { F: { FIRE: 7 } }, code: 'void setup() { pinMode(7, OUTPUT); digitalWrite(7, HIGH); } void loop() { delay(100); }' } };
+  const place = (sim, z) => { sim.opp.body.setTranslation({ x: 0, y: 0.06, z }, true); sim.opp.body.setLinvel({ x: 0, y: 0, z: 0 }, true); };
+  let hpFront = null, hpBehind = null;
+  const r = await runSim(content, 2, (sim, t) => {
+    if (!sim.opp) return;
+    if (t < 1) { place(sim, -0.4 + 0.12); hpFront = sim.opp.hp; }
+    else { if (hpBehind == null) { sim.opp.hp = 100; } place(sim, -0.4 - 0.25); hpBehind = sim.opp.hp; }
+  });
+  const flameShown = r.sim.parts.get('F').group.getObjectByName('flame').visible;
+  r.done();
+  if (r.errors.length) throw new Error(r.errors.join('; '));
+  if (!flameShown) throw new Error('flame not visible');
+  if (!(hpFront < 90) || !(hpBehind > 99)) throw new Error(`hp in front ${hpFront}, behind ${hpBehind}`);
+  return `opponent hp in front -> ${hpFront.toFixed(0)}, behind stays ${hpBehind.toFixed(0)}`;
+});
+
+// ---------------------------------------------------------------- report
+const pass = results.filter((r) => r.ok).length;
+out.innerHTML = `${pass}/${results.length} passed\n\n` + results.map((r) => `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> ${r.name}${r.detail ? `  —  ${String(r.detail).replace(/</g, '&lt;')}` : ''}`).join('\n');
+window.__results = results;
+document.title = `${pass}/${results.length}`;

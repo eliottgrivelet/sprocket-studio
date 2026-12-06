@@ -1,0 +1,12 @@
+# secrets
+.thingiverse-token
+.env
+.env.*
+!.env.example
+# build / deps
+node_modules/
+dist/
+# editor / OS
+.DS_Store
+Thumbs.db
+*.tmp

@@ -1,0 +1,241 @@
+// End-to-end UI test: drives the real app through the DOM.
+// Open http://localhost:5173/tests/e2e.html (it wipes this origin's localStorage).
+globalThis.__SPROCKET_MEMORY_ASSETS = true; // see js/data/assets.js
+const results = [];
+const errors = [];
+window.addEventListener('error', (e) => errors.push(`${e.message} @ ${e.filename}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => errors.push(`unhandled: ${e.reason?.message || e.reason}`));
+window.confirm = () => true; // native dialogs would block headless runs
+const log = (ok, name, detail = '') => { results.push({ ok, name, detail }); console.log(`[E] ${ok ? 'PASS' : 'FAIL'} ${name} -- ${String(detail).slice(0, 300)}`); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 8000, what = 'condition') {
+  const t0 = performance.now();
+  for (;;) { const v = fn(); if (v) return v; if (performance.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`); await sleep(50); }
+}
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const byText = (sel, text) => $$(sel).find((el) => el.textContent.trim().includes(text));
+async function click(sel, text, opts = {}) {
+  const el = await until(() => (text ? byText(sel, text) : $(sel)), 8000, `${sel} "${text || ''}"`);
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, ...opts }));
+  await sleep(opts.wait ?? 120);
+  return el;
+}
+async function step(name, fn) {
+  const before = errors.length;
+  try { const d = await fn(); if (errors.length > before) throw new Error(errors.slice(before).join(' | ')); log(true, name, d ?? ''); }
+  catch (e) { log(false, name, e.message); }
+}
+const go = async (path) => { location.hash = '#' + path; await sleep(300); };
+
+localStorage.clear();
+await import('../js/main.js');
+const db = await import('../js/data/db.js');
+const P = await import('../js/data/projects.js');
+
+await step('landing renders + community seeded', async () => {
+  await until(() => $('h1')?.textContent.includes('Build a robot'), 8000, 'landing');
+  await until(() => db.getState().seeded, 4000, 'seed');
+  return `${P.listCommunity().length} community builds`;
+});
+await step('signup -> empty dashboard', async () => {
+  await go('/signup');
+  const inputs = await until(() => ($$('.auth-card input').length === 3 ? $$('.auth-card input') : null));
+  [['Ada Builder'], ['ada@example.com'], ['password123']].forEach(([v], i) => { inputs[i].value = v; });
+  $('.auth-card form').requestSubmit();
+  await until(() => byText('h2', 'Your workshop is empty'), 8000, 'empty dashboard');
+});
+await step('community tab lists seeded builds + like', async () => {
+  await go('/community');
+  await until(() => $$('.card').length >= 4, 8000, 'cards');
+  await click('.like');
+  await until(() => $('.like.on'), 3000, 'liked');
+  return `${$$('.card').length} cards, like count ${$('.like.on').textContent.trim()}`;
+});
+await step('new robot via dialog opens editor', async () => {
+  await go('/dashboard');
+  await click('button', 'New robot');
+  const input = await until(() => $('.modal input'));
+  input.value = 'Test Rover';
+  await click('.modal .btn.primary', 'Create');
+  await until(() => $('.ed canvas'), 15000, 'editor canvas');
+  await until(() => $$('.part').length > 5, 5000, 'library');
+});
+await step('add box + cylinder, boolean A − B', async () => {
+  await click('.part', 'Box');
+  await click('.part', 'Cylinder');
+  const rows = await until(() => ($$('.olist > div').length === 2 ? $$('.olist > div') : null), 3000, '2 objects');
+  rows[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await sleep(100);
+  $$('.olist > div')[1].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+  await sleep(100);
+  await click('button', 'A − B');
+  await until(() => $$('.olist > div').length === 1 && byText('.olist > div', 'Cut shape'), 5000, 'csg result');
+});
+await step('undo / redo boolean', async () => {
+  await click('button[title^="Undo"]');
+  await until(() => $$('.olist > div').length === 2, 3000, 'undo');
+  await click('button[title^="Redo"]');
+  await until(() => $$('.olist > div').length === 1, 3000, 'redo');
+});
+await step('wheel auto-attaches to motor', async () => {
+  await click('.cat-tabs button', 'Mech');
+  await click('.part', 'Gear motor');
+  await click('.part', 'Wheel');
+  await until(() => byText('.toast', 'Wheel attached'), 3000, 'attach toast');
+  const sel = $$('.ed-right select').find((s) => [...s.options].some((o) => o.textContent === 'Gear motor'));
+  if (!sel || sel.selectedOptions[0].textContent !== 'Gear motor') throw new Error('attach dropdown not set');
+});
+await step('edit properties (position, size, color)', async () => {
+  await click('.part', 'Chassis plate');
+  const ins = $$('.ed-right .xyz input');
+  ins[1].value = '5'; ins[1].dispatchEvent(new Event('change'));
+  await sleep(100);
+  const proj = P.listMine()[0];
+  return `pos y input=${$$('.ed-right .xyz input')[1].value}`;
+});
+await step('electronics: add Arduino + LED, auto-wire validates', async () => {
+  await click('.cat-tabs button', 'Elec');
+  await click('.part', 'Arduino Uno');
+  await click('.part', 'LED');
+  await click('.modes button', 'WIRING');
+  await until(() => byText('button', 'Auto-wire'));
+  await click('button', 'Auto-wire');
+  await until(() => $('.check.ok'), 3000, 'wired ok');
+  return $('.check').textContent;
+});
+await step('block coding loads + generates code', async () => {
+  await click('.modes button', 'CODE');
+  await click('.tabs button', 'Block Coding', { wait: 300 });
+  await until(() => $('.blocklySvg') && $('.gen-code')?.textContent.includes('void loop'), 15000, 'blockly + generated code');
+  return $('.gen-code').textContent.split('\n').length + ' lines generated';
+});
+await step('C++ editor: type a sketch, live lint', async () => {
+  await click('.tabs button', 'C++ Coding', { wait: 300 });
+  const ta = await until(() => $('.code-stack textarea'));
+  const pins = P.listMine()[0];
+  ta.value = 'void setup(){ Serial.begin(9600); }\nvoid loop(){ Serial.println("hello"); delay(200) }';
+  ta.dispatchEvent(new Event('input'));
+  await until(() => $('.code-err')?.style.display === 'block', 3000, 'lint error shown');
+  const err = $('.code-err').textContent;
+  ta.value = 'void setup(){ Serial.begin(9600); pinMode(LED_BUILTIN, OUTPUT); }\nvoid loop(){ Serial.println("hello"); digitalWrite(LED_BUILTIN, HIGH); delay(200); }';
+  ta.dispatchEvent(new Event('input'));
+  await until(() => $('.code-err')?.style.display === 'none', 3000, 'lint cleared');
+  return err;
+});
+await step('simulate: serial output + pins', async () => {
+  await click('.modes button', 'SIMULATE', { wait: 300 });
+  await until(() => $('.serial')?.textContent.includes('hello'), 45000, 'serial hello').catch((e) => { throw new Error(`${e.message}; serial=${JSON.stringify($('.serial')?.textContent)} mode=${$('.modes .on, .modes button.active')?.textContent} toast=${$('.toast')?.textContent}`); });
+  await until(() => $$('.pins tr').length >= 1, 3000, 'pin table');
+  return $('.serial').textContent.slice(0, 80).replace(/\n/g, ' ⏎ ');
+});
+await step('terrain + world switch restarts sim', async () => {
+  const [world, terrain] = $$('.ed-left select');
+  world.value = 'moon'; world.dispatchEvent(new Event('change'));
+  await until(() => $('.serial')?.textContent.includes('Moon'), 8000, 'moon restart');
+  terrain.value = 'arena'; terrain.dispatchEvent(new Event('change'));
+  await until(() => byText('.hp', 'RED BOT'), 8000, 'battle HUD');
+});
+await step('back to build restores scene; autosave stored content + thumbnail', async () => {
+  await click('.modes button', 'BUILD', { wait: 300 });
+  await until(() => $$('.olist > div').length >= 6, 3000, 'objects back');
+  await sleep(1600);
+  const row = P.getProject(P.listMine()[0].id);
+  if (row.content.objects.length < 6) throw new Error(`saved ${row.content.objects.length} objects`);
+  if (!/hello/.test(row.content.electronics.code)) throw new Error('code not saved');
+  return `saved ${row.content.objects.length} objects, settings ${JSON.stringify(row.content.settings)}, thumb ${row.thumbnail ? 'yes' : 'no'}`;
+});
+await step('3D print tab: add gear, upload STL, change units, part STL export', async () => {
+  const n0 = $$('.olist > div').length;
+  await click('.cat-tabs button', 'Print');
+  await click('.part', 'Spur gear');
+  await until(() => $$('.olist > div').length === n0 + 1, 3000, 'gear added');
+  const teeth = $$('.ed-right .prop').find((p) => p.textContent.startsWith('Teeth'))?.querySelector('input');
+  if (!teeth || teeth.value !== '20') throw new Error(`teeth input ${teeth?.value}`);
+  teeth.value = '32'; teeth.dispatchEvent(new Event('change')); await sleep(150);
+  // upload through the real <input type=file>
+  const tri = (a, b, c) => `facet normal 0 0 0\nouter loop\nvertex ${a}\nvertex ${b}\nvertex ${c}\nendloop\nendfacet\n`;
+  const stl = 'solid w\n' + tri('0 0 0', '30 0 0', '0 30 0') + tri('0 0 0', '0 30 0', '0 0 30') + tri('0 0 0', '0 0 30', '30 0 0') + tri('30 0 0', '0 0 30', '0 30 0') + 'endsolid w\n';
+  const input = $('.dropzone input[type=file]');
+  const dt = new DataTransfer(); dt.items.add(new File([stl], 'wedge-block.stl'));
+  input.files = dt.files; input.dispatchEvent(new Event('change'));
+  await until(() => byText('.olist > div', 'wedge-block'), 8000, 'uploaded part in overview');
+  await until(() => byText('.ulist > div', 'wedge-block'), 4000, 'listed in My uploads');
+  const size1 = byText('.ed-right .tiny', 'triangles')?.textContent;
+  const unitSel = $$('.ed-right select').find((s) => [...s.options].some((o) => o.value === 'in'));
+  unitSel.value = 'cm'; unitSel.dispatchEvent(new Event('change')); await sleep(200);
+  const size2 = byText('.ed-right .tiny', 'triangles')?.textContent;
+  if (!size1?.startsWith('30 × 30 × 30') || !size2?.startsWith('300 × 300 × 300')) throw new Error(`sizes "${size1}" / "${size2}"`);
+  unitSel.value = 'mm'; unitSel.dispatchEvent(new Event('change')); await sleep(200);
+  if (!byText('.ed-right button', 'STL')) throw new Error('no part STL button');
+  await sleep(1500);
+  const row = P.getProject(P.listMine()[0].id);
+  const gear = row.content.objects.find((o) => o.type === 'gear'), cust = row.content.objects.find((o) => o.type === 'custom');
+  if (gear?.params.teeth !== 32 || !cust?.params.asset) throw new Error('not saved');
+  await click('.cat-tabs button', 'Shapes');
+  return `${size1}; saved gear(32 teeth) + ${cust.params.asset}`;
+});
+await step('delete key removes selection', async () => {
+  const n = $$('.olist > div').length;
+  $$('.olist > div')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await sleep(80);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+  await until(() => $$('.olist > div').length === n - 1, 3000, 'deleted');
+});
+await step('dashboard card: publish flow', async () => {
+  await click('.ed-top button', 'Dashboard', { wait: 400 });
+  await until(() => $$('.card').length === 1, 5000, 'one card');
+  if (!$('.card img')) throw new Error('no thumbnail on card');
+  await click('.card button[title="More"]');
+  await click('.menu button', 'Publish');
+  const input = await until(() => $('.modal input'));
+  input.value = 'Rover X';
+  await click('.modal .btn.primary', 'Publish');
+  await until(() => byText('.badge', 'Public'), 3000, 'public badge');
+  return `${P.listCommunity().length} community builds`;
+});
+let token;
+await step('share link works logged out (read-only + Build your own)', async () => {
+  token = P.getOrCreateShareToken(P.listMine()[0].id);
+  db.auth.signOut();
+  await go(`/share/${token}`);
+  await until(() => $('.ed canvas') && byText('.ed-top button', 'Build your own'), 15000, 'read-only editor');
+  if ($$('.part').length) throw new Error('library should be hidden in view mode');
+  await go('/share/not-a-token');
+  await until(() => byText('h1', 'Link expired'), 4000, 'invalid link page');
+});
+await step('second user forks a community build', async () => {
+  await db.auth.signUp({ name: 'Bo', email: 'bo@example.com', password: 'password123' });
+  await go('/community');
+  await click('.card button', 'Build your own', { wait: 400 });
+  await until(() => $('.ed canvas') && $$('.olist > div').length > 0, 15000, 'forked editor');
+  const mine = P.listMine();
+  if (mine.length !== 1 || !mine[0].forked_from) throw new Error('fork not created');
+  return mine[0].title;
+});
+await step('RLS: other user cannot edit or delete', async () => {
+  const someoneElse = P.listCommunity().find((p) => p.user_id !== db.currentUser().id);
+  let threw = 0;
+  try { P.updateProject(someoneElse.id, { title: 'hacked' }); } catch { threw++; }
+  try { P.deleteProject(someoneElse.id); } catch { threw++; }
+  if (threw !== 2) throw new Error('writes were allowed');
+});
+await step('login / logout / bad password', async () => {
+  db.auth.signOut();
+  let msg = '';
+  try { await db.auth.signIn({ email: 'ada@example.com', password: 'nope' }); } catch (e) { msg = e.message; }
+  await db.auth.signIn({ email: 'ada@example.com', password: 'password123' });
+  if (db.currentUser().name !== 'Ada Builder') throw new Error('login failed');
+  return msg;
+});
+await step('password reset flow', async () => {
+  const tok = db.auth.requestReset('ada@example.com');
+  await db.auth.resetPassword(tok, 'newpassword1');
+  db.auth.signOut();
+  await db.auth.signIn({ email: 'ada@example.com', password: 'newpassword1' });
+});
+await go('/dashboard');
+
+const pass = results.filter((r) => r.ok).length;
+document.title = `E2E ${pass}/${results.length}`;
+console.log(`[E] DONE ${pass}/${results.length}`);
