@@ -7,10 +7,21 @@
 # Usage:  powershell -ExecutionPolicy Bypass -File serve.ps1 [-Port 5173] [-NoBrowser]
 # Token:  $env:THINGIVERSE_TOKEN, or the file .thingiverse-token next to this script
 #         (the in-app "Connect Thingiverse" box writes that file for you).
-param([int]$Port = 5173, [switch]$NoBrowser)
+param([int]$Port = 5173, [switch]$NoBrowser, [switch]$Dist)
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$api = if ($env:THINGIVERSE_API) { $env:THINGIVERSE_API.TrimEnd('/') } else { 'https://api.thingiverse.com' }
+# -Dist serves the built site (bash build.sh) with the "/*" headers from dist/_headers,
+# to check the production Content-Security-Policy locally.
+$siteHeaders = @{}
+if ($Dist) {
+  $root = Join-Path $root 'dist'
+  $inAll = $false
+  foreach ($line in [IO.File]::ReadAllLines((Join-Path $root '_headers'))) {
+    if ($line -match '^\S') { $inAll = ($line.Trim() -eq '/*'); continue }
+    if ($inAll -and $line -match '^\s+([^:]+):\s*(.+)$') { $siteHeaders[$Matches[1]] = $Matches[2] }
+  }
+}
+$api =if ($env:THINGIVERSE_API) { $env:THINGIVERSE_API.TrimEnd('/') } else { 'https://api.thingiverse.com' }
 $tokenFile = if ($env:THINGIVERSE_TOKEN_FILE) { $env:THINGIVERSE_TOKEN_FILE } else { Join-Path $root '.thingiverse-token' }
 $maxDownload = 80MB
 $origin = "http://localhost:$Port"
@@ -88,7 +99,7 @@ function Invoke-Http([string]$url, [hashtable]$headers, [string]$body, [long]$li
 
 function Handle-Thingiverse($ctx, [string]$sub) {
   $req = $ctx.Request; $res = $ctx.Response
-  if ($sub -eq 'status') { SendJson $res 200 @{ configured = [bool](Get-Token) }; return }
+  if ($sub -eq 'status') { SendJson $res 200 @{ configured = [bool](Get-Token); canConfigure = $true }; return }
 
   if ($sub -eq 'token') {
     # Only our own pages may set the token (blocks other websites posting to localhost).
@@ -195,11 +206,12 @@ try {
       $full = [IO.Path]::GetFullPath((Join-Path $root $path))
       # never serve dotfiles (the token lives in .thingiverse-token) or anything outside the app folder
       $hidden = $path -split '[\\/]' | Where-Object { $_.StartsWith('.') }
-      if ($hidden -or $path.StartsWith('api/') -or -not $full.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path $full -PathType Leaf)) {
+      if ($hidden -or $path.StartsWith('api/') -or -not $full.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $full -PathType Leaf)) {
         Send $res 404 ([Text.Encoding]::UTF8.GetBytes('Not found')) 'text/plain'
       } else {
         $ext = [IO.Path]::GetExtension($full).ToLower()
         $type = if ($mime.ContainsKey($ext)) { $mime[$ext] } else { 'application/octet-stream' }
+        foreach ($k in $siteHeaders.Keys) { if ($k -ne 'X-Content-Type-Options') { $res.Headers.Add($k, $siteHeaders[$k]) } }
         Send $res 200 ([IO.File]::ReadAllBytes($full)) $type
       }
     } catch {

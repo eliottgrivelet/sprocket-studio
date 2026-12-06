@@ -53,6 +53,7 @@ export function openPartsSearch({ onImport, site = lastSite, initialThing = null
       const st = await S.api.status();
       if (st.configured) { if (thingId) showThing(thingId); else showSearch(); }
       else if (st.code === 'no_server') { clear(body); body.append(msg(st.error, 'error-text')); }
+      else if (st.canConfigure === false) { clear(body); body.append(msg('Thingiverse search is not set up on this site yet. Try Printables, or import a file from your computer.', 'muted')); }
       else showConnect(null, thingId);
     }
 

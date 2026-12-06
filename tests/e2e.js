@@ -12,6 +12,11 @@ async function until(fn, ms = 8000, what = 'condition') {
   const t0 = performance.now();
   for (;;) { const v = fn(); if (v) return v; if (performance.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`); await sleep(50); }
 }
+// wait up to N animation frames (headless Edge can throttle frames to ~1/s, so time-based waits on the sim are flaky)
+async function untilFrames(fn, frames, what) {
+  for (let i = 0; i < frames; i++) { const v = fn(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); }
+  throw new Error(`timed out after  frames waiting for `);
+}
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const byText = (sel, text) => $$(sel).find((el) => el.textContent.trim().includes(text));
@@ -125,7 +130,7 @@ await step('C++ editor: type a sketch, live lint', async () => {
 });
 await step('simulate: serial output + pins', async () => {
   await click('.modes button', 'SIMULATE', { wait: 300 });
-  await until(() => $('.serial')?.textContent.includes('hello'), 45000, 'serial hello').catch(async (e) => { throw new Error(`${e.message}; serial=${JSON.stringify($('.serial')?.textContent)} mode=${$('.modes .on, .modes button.active')?.textContent} toast=${$('.toast')?.textContent} vis=${document.visibilityState} rafPerSec=${await new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })} pins=${$$('.pins tr').length}`); });
+  await untilFrames(() => $('.serial')?.textContent.includes('hello'), 900, 'serial hello').catch(async (e) => { throw new Error(`${e.message}; serial=${JSON.stringify($('.serial')?.textContent)} mode=${$('.modes .on, .modes button.active')?.textContent} toast=${$('.toast')?.textContent} vis=${document.visibilityState} rafPerSec=${await new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })} pins=${$$('.pins tr').length}`); });
   await until(() => $$('.pins tr').length >= 1, 3000, 'pin table');
   return $('.serial').textContent.slice(0, 80).replace(/\n/g, ' ⏎ ');
 });
