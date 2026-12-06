@@ -230,3 +230,46 @@ revoke all on function public.delete_my_account() from anon;
 create index if not exists project_likes_user_idx on public.project_likes (user_id);
 create index if not exists project_shares_project_idx on public.project_shares (project_id);
 create index if not exists projects_forked_from_idx on public.projects (forked_from);
+
+-- ---------------------------------------------------------------- error reports
+-- Crashes in visitors' browsers (js/ui/errors.js). Nobody can read this table through
+-- the API: view it in the Supabase dashboard (Table Editor → error_reports). Rows hold
+-- no account details. report_error() is the only way in: it merges repeats of the same
+-- error, caps new rows at 300 an hour site-wide, and deletes reports older than 30 days.
+create table if not exists public.error_reports (
+  id bigint generated always as identity primary key,
+  first_seen timestamptz not null default now(),
+  last_seen timestamptz not null default now(),
+  count integer not null default 1,
+  message text not null,
+  stack text,
+  page text,
+  browser text,
+  release text,
+  fingerprint text not null unique
+);
+alter table public.error_reports enable row level security;
+-- (no policies: the API can't select, insert, update or delete rows directly)
+revoke all on public.error_reports from anon, authenticated;
+
+create or replace function public.report_error(p_message text, p_stack text default null, p_page text default null,
+  p_browser text default null, p_release text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  m text := left(coalesce(nullif(trim(p_message), ''), 'Unknown error'), 500);
+  s text := left(p_stack, 4000);
+  fp text := md5(m || '|' || coalesce(left(s, 300), ''));
+begin
+  update error_reports set count = count + 1, last_seen = now(),
+    page = coalesce(left(p_page, 300), page), browser = coalesce(left(p_browser, 200), browser), release = coalesce(left(p_release, 40), release)
+  where fingerprint = fp;
+  if found then return; end if;
+  if (select count(*) from error_reports where first_seen > now() - interval '1 hour') >= 300 then return; end if;
+  insert into error_reports (message, stack, page, browser, release, fingerprint)
+  values (m, s, left(p_page, 300), left(p_browser, 200), left(p_release, 40), fp)
+  on conflict (fingerprint) do update set count = error_reports.count + 1, last_seen = now();
+  -- housekeeping, now and then
+  if random() < 0.05 then delete from error_reports where last_seen < now() - interval '30 days'; end if;
+end $$;
+revoke all on function public.report_error(text, text, text, text, text) from public;
+grant execute on function public.report_error(text, text, text, text, text) to anon, authenticated;

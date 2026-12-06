@@ -971,6 +971,35 @@ await test('flamethrower: burns the opponent in front, not behind', async () => 
   return `opponent hp in front -> ${hpFront.toFixed(0)}, behind stays ${hpBehind.toFixed(0)}`;
 });
 
+// ---------------------------------------------------------------- error reporting
+await test('error reports: scrub emails, share tokens, codes and JWTs', async () => {
+  const { redact, browserName } = await import('../js/ui/errors.js');
+  const s = redact('Failed for ada@example.co.uk at /#/share/abc123XYZ?x=1 via ?token_hash=th_99&type=signup and eyJhbGciOi.eyJzdWIi.c2lnbmF0dXJl');
+  if (/ada@|abc123|th_99|eyJhbG/.test(s)) throw new Error(s);
+  eq(browserName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0'), 'Edge 140 on Windows');
+  eq(browserName('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1'), 'Safari 19 on iOS');
+  return s;
+});
+
+await test('error reports: catches uncaught errors + rejections, ignores extensions, dedupes, max 5', async () => {
+  const { installErrorReporting } = await import('../js/ui/errors.js');
+  const win = new EventTarget();
+  const got = [];
+  const report = installErrorReporting(async (a) => { got.push(a); }, { win });
+  const err = new TypeError('boom'); err.stack = `TypeError: boom\n    at f (${location.origin}/js/x.js:1:2)`;
+  win.dispatchEvent(Object.assign(new Event('error'), { message: 'boom', error: err, filename: `${location.origin}/js/x.js` }));
+  win.dispatchEvent(Object.assign(new Event('error'), { message: 'boom', error: err, filename: `${location.origin}/js/x.js` })); // duplicate
+  win.dispatchEvent(Object.assign(new Event('error'), { message: 'theirs', filename: 'https://ads.example/x.js' })); // other site's script
+  win.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: new Error('nope') }));
+  report('ext', 'at chrome-extension://abcdef/content.js:1:1');
+  report('ResizeObserver loop completed with undelivered notifications.');
+  for (let i = 0; i < 10; i++) report(`flood ${i}`);
+  await new Promise((r) => setTimeout(r, 10));
+  eq(got.map((g) => g.p_message), ['TypeError: boom', 'Error: nope', 'flood 0', 'flood 1', 'flood 2']);
+  if (!got[0].p_page || !got[0].p_browser || got[0].p_release !== 'dev') throw new Error(JSON.stringify(got[0]));
+  return `${got.length} sent of 16 events`;
+});
+
 // ---------------------------------------------------------------- report
 const pass = results.filter((r) => r.ok).length;
 out.innerHTML = `${pass}/${results.length} passed\n\n` + results.map((r) => `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> ${r.name}${r.detail ? `  —  ${String(r.detail).replace(/</g, '&lt;')}` : ''}`).join('\n');

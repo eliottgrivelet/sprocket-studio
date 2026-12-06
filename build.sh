@@ -31,6 +31,10 @@ export const CONFIG = {
 };
 EOF
 
+# Release id for error reports (js/ui/errors.js)
+REL=$(git rev-parse --short HEAD 2>/dev/null || echo dev)
+printf "export const RELEASE = '%s';\n" "$REL" > dist/js/release.js
+
 # CSP hash for the inline import map in index.html
 HASH=$(perl -MDigest::SHA=sha256_base64 -0ne 'print sha256_base64($1) . "=" if /<script type="importmap">(.*?)<\/script>/s' index.html)
 [ -n "$HASH" ] || { echo "build.sh: import map not found in index.html" >&2; exit 1; }

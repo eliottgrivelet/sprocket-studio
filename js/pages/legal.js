@@ -41,6 +41,7 @@ export function privacy({ app }) {
         [h('b', null, 'Account details: '), 'your email address, the display name you choose, and (if you sign in with Google or GitHub) the name and email those services share with us. Passwords are stored only as a secure hash by our database provider.'],
         [h('b', null, 'What you make: '), 'robots, their code, thumbnails, and 3D-print files you upload; whether each robot is published; likes; share links you create.'],
         [h('b', null, 'Technical data: '), 'like any website, our hosting provider receives your IP address and browser details with each request. We use them to run the service, prevent abuse (for example, rate limits) and fix problems.'],
+        [h('b', null, 'Error reports: '), 'if something in the app crashes, it sends us the error message, the page it happened on, your browser type and the app version, so we can fix it. Email addresses and links are removed first, nothing identifies your account, and reports are deleted after 30 days.'],
       )),
     sec('What we don\'t do',
       ul('No advertising, no ad trackers, no selling or renting your data.', 'No analytics cookies. We store your sign-in session in your browser\'s local storage so you stay logged in, and your work in IndexedDB for speed. These are necessary for the service to work.')),

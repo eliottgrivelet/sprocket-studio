@@ -214,6 +214,20 @@ await test("delete account: robots, likes, share links and mesh files go; others
   return `${r.files} mesh files removed; Bo's 2 copies kept`;
 });
 
+await test('crash reports reach the database, scrubbed, and visitors cannot read them back', async () => {
+  const { installErrorReporting } = await import('../js/ui/errors.js');
+  const win = new EventTarget();
+  installErrorReporting((args) => fake.client.rpc('report_error', args).then(({ error }) => { if (error) throw new Error(error.message); }), { win });
+  const e = new Error('Save failed for ada@x.io'); e.stack = `Error: Save failed for ada@x.io\n    at save (${location.origin}/js/editor/editor.js:10:5)`;
+  win.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: e }));
+  let row;
+  for (let i = 0; i < 50 && !row; i++) { await new Promise((r) => setTimeout(r, 20)); row = (await db.query(`select * from error_reports where message like 'Error: Save failed%'`)).rows[0]; }
+  assert(row && row.message === 'Error: Save failed for [email]' && !/ada@/.test(row.stack) && row.release === 'dev', JSON.stringify(row));
+  const { data } = await fake.client.from('error_reports').select('*');
+  assert(!data || data.length === 0, `visitor read ${data?.length} reports`);
+  return `${row.message} (${row.browser})`;
+});
+
 await test('signed out: your data calls refuse politely', async () => {
   const e = await throws(() => P.listMine());
   const c = await P.listCommunity();

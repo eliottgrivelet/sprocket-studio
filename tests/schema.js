@@ -168,6 +168,30 @@ await test('visitors can read profiles and public builds but write nothing', asy
   return 'read-only';
 });
 
+await test('error reports: anyone can report, nobody can read or edit through the API; repeats merge', async () => {
+  await rows(null, 'select report_error($1, $2, $3, $4, $5)', ['TypeError: x is undefined', 'at f (app.js:1:2)', '/#/dashboard', 'Firefox 140', 'abc123']);
+  await rows(A, 'select report_error($1, $2, $3, $4, $5)', ['TypeError: x is undefined', 'at f (app.js:1:2)', '/#/community', 'Safari 19', 'abc123']);
+  await rows(null, 'select report_error($1)', ['x'.repeat(5000)]);
+  const all = (await db.query('select message, count, page, length(message) len from error_reports order by id')).rows;
+  assert(all.length === 2 && all[0].count === 2 && all[0].page === '/#/community' && all[1].len === 500, JSON.stringify(all));
+  const peek = await fails(null, 'select * from error_reports');
+  const peekA = await rows(A, 'select * from error_reports').catch((e) => e.message);
+  const ins = await fails(null, `insert into error_reports (message, fingerprint) values ('spam', 'f')`);
+  const del = await rows(A, 'delete from error_reports returning id').catch((e) => e.message);
+  assert((peek || (await rows(null, 'select * from error_reports')).length === 0) && (typeof peekA === 'string' || peekA.length === 0), `read: ${peek} / ${JSON.stringify(peekA)}`);
+  assert(ins && (typeof del === 'string' || del.length === 0), `insert: ${ins}; delete: ${JSON.stringify(del)}`);
+  return `2 rows (1 merged x2), long message cut to 500; direct access refused`;
+});
+
+await test('error reports: at most 300 new reports an hour, repeats still counted', async () => {
+  for (let i = 0; i < 320; i++) await rows(null, 'select report_error($1)', [`flood ${i}`]);
+  await rows(null, 'select report_error($1, $2)', ['TypeError: x is undefined', 'at f (app.js:1:2)']);
+  const n = +(await db.query('select count(*) n from error_reports')).rows[0].n;
+  const c = (await db.query(`select count from error_reports where message = 'TypeError: x is undefined'`)).rows[0].count;
+  assert(n === 300 && c === 3, `rows ${n}, repeat count ${c}`);
+  return `${n} rows kept, flood stopped`;
+});
+
 const pass = results.filter(Boolean).length;
 document.title = `S ${pass}/${results.length}`;
 log(`[S] DONE ${pass}/${results.length}`);

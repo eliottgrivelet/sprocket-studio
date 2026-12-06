@@ -1,5 +1,6 @@
 import { route, resolve, navigate, parseHash } from './router.js';
-import { currentUser, initAuth } from './data/db.js';
+import { currentUser, initAuth, isCloud } from './data/db.js';
+import { installErrorReporting } from './ui/errors.js';
 import { seedIfNeeded } from './data/seed.js';
 import { toast } from './ui/dom.js';
 
@@ -32,6 +33,7 @@ route('/privacy', () => import('./pages/legal.js').then((m) => ({ default: m.pri
 route('/terms', () => import('./pages/legal.js').then((m) => ({ default: m.terms })));
 
 async function boot() {
+  if (isCloud) installErrorReporting(async (args) => (await import('./data/cloud.js')).client().rpc('report_error', args));
   let next = null;
   try {
     const r = await initAuth();
