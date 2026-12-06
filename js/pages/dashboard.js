@@ -44,6 +44,17 @@ export default function dashboard({ app, tab = 'mine', query }) {
     navigate(`/project/${row.id}`);
   }
 
+  // A working robot to explore: the line follower (it has wiring, code and a track).
+  async function tryExample() {
+    let row;
+    try {
+      const { EXAMPLES } = await import('../data/seed.js');
+      const ex = EXAMPLES.lineFollower();
+      row = await P.createProject({ title: ex.title, description: ex.description, content: ex.content });
+    } catch (e) { toast(e.message, 'error'); return; }
+    navigate(`/project/${row.id}`);
+  }
+
   let renderSeq = 0;
   async function render() {
     const seq = ++renderSeq;
@@ -69,8 +80,11 @@ export default function dashboard({ app, tab = 'mine', query }) {
       content.append(q
         ? h('div', { class: 'empty' }, 'No robots match that.')
         : h('div', { class: 'empty' }, h('div', { class: 'big' }, '🤖'), h('h2', null, 'Your workshop is empty.'),
-          h('p', null, 'Start from scratch, or fork a community build and make it yours.'),
-          h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn primary', onclick: newRobot }, '＋ New robot'), h('a', { class: 'btn', href: '#/community' }, 'Browse community'))));
+          h('p', null, 'New here? Open a ready-made robot to see how it works, start from scratch, or copy a community build.'),
+          h('div', { class: 'row', style: { justifyContent: 'center', flexWrap: 'wrap' } },
+            h('button', { class: 'btn primary', onclick: tryExample }, '▶ Try an example robot'),
+            h('button', { class: 'btn', onclick: newRobot }, '＋ New robot'),
+            h('a', { class: 'btn', href: '#/community' }, 'Browse community'))));
       return;
     }
     content.append(h('div', { class: 'grid' }, ...rows.map(mineCard)));

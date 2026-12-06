@@ -383,3 +383,12 @@ h2.h3 { font-size: 1.17em; }
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
   .card:hover { transform: none; }
 }
+
+/* ---------- first-run tour ---------- */
+.tour { position: fixed; inset: 0; z-index: 150; pointer-events: none; }
+.tour.centred { background: var(--overlay); }
+.tour-spot { position: fixed; border-radius: 12px; box-shadow: 0 0 0 9999px var(--overlay); outline: 2px solid var(--accent); transition: all .2s ease; }
+.tour-card { position: fixed; pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; box-shadow: 0 16px 40px var(--shadow); display: flex; flex-direction: column; gap: 8px; }
+.tour-card h2 { margin: 0; font-size: 17px; }
+.tour-card p { margin: 0; color: var(--text-2); line-height: 1.5; }
+.tour-card .row { flex-wrap: wrap; margin-top: 4px; }

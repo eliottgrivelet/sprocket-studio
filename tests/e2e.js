@@ -68,6 +68,20 @@ await step('new robot via dialog opens editor', async () => {
   await until(() => $('.ed canvas'), 15000, 'editor canvas');
   await until(() => $$('.part').length > 5, 5000, 'library');
 });
+await step('first visit: editor tour walks through 5 tips, then never shows again', async () => {
+  const card = await until(() => $('.tour-card'), 5000, 'tour');
+  const titles = [];
+  for (let i = 0; i < 5; i++) {
+    titles.push($('.tour-card h2').textContent);
+    // wide screens highlight the parts panel; narrow ones (panel is a hidden drawer) centre the tip
+    if (i === 0 && (innerWidth > 900 ? !$('.tour-spot').style.width : !$('.tour.centred'))) throw new Error(`first tip placement wrong at ${innerWidth}px`);
+    if (document.activeElement !== $('.tour-card .btn.primary')) throw new Error(`focus not on Next at tip ${i + 1}`);
+    $('.tour-card .btn.primary').click();
+  }
+  if ($('.tour')) throw new Error('tour still open after the last tip');
+  if (localStorage.getItem('sprocket.tour.editor') !== 'done') throw new Error('not remembered');
+  return titles.join(' → ');
+});
 await step('add box + cylinder, boolean A − B', async () => {
   await click('.part', 'Box');
   await click('.part', 'Cylinder');
@@ -267,6 +281,16 @@ await step('account page: rename, then delete the account', async () => {
   try { await db.auth.signIn({ email: 'ada@example.com', password: 'newpassword1' }); } catch { gone = true; }
   if (!gone) throw new Error('account still exists');
   return `deleted account with ${before} robots`;
+});
+await step('new user: "Try an example robot" opens a working robot; tour stays dismissed', async () => {
+  await db.auth.signUp({ name: 'Newbie', email: 'new@example.com', password: 'password123' });
+  await go('/dashboard');
+  await click('button', 'Try an example robot');
+  await until(() => $('.ed canvas') && $$('.olist > div').length > 5, 15000, 'example in editor');
+  const title = $('.ed-top .title-input').value;
+  await sleep(1200);
+  if ($('.tour')) throw new Error('tour showed again');
+  return `${title}, ${$$('.olist > div').length} parts`;
 });
 await go('/dashboard');
 

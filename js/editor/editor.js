@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import { themeButton } from '../ui/theme.js';
+import { editorTour, tourSeen } from '../ui/tour.js';
 import { h, clear, toast, download, popupMenu, pressable } from '../ui/dom.js';
 import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale } from './catalog.js';
 import { getCached, preloadAssets, listAssets, deleteAsset, exportAssets } from '../data/assets.js';
@@ -73,6 +74,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     { label: content.settings.gridVisible ? 'Hide grid' : 'Show grid', onClick: () => { content.settings.gridVisible = !content.settings.gridVisible; view.grid.visible = content.settings.gridVisible; } },
     { label: content.settings.axesVisible ? 'Hide axes' : 'Show axes', onClick: () => { content.settings.axesVisible = !content.settings.axesVisible; view.axes.visible = content.settings.axesVisible; } },
     'sep',
+    { label: 'Take the tour', onClick: () => { tour = editorTour((sel) => shell.querySelector(sel)); } },
     { label: 'Keyboard shortcuts', onClick: () => toast('W move · E rotate · F frame · Del delete · Ctrl+D duplicate · Ctrl+Z/Y undo/redo · Shift-click multi-select', 'info', 7000) },
   ]);
 
@@ -920,7 +922,13 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   renderPanels();
   modeBtns.build.classList.add('on');
 
+  // first visit: a short tour of the editor
+  let tour = null;
+  const tourTimer = !readOnly && !tourSeen() ? setTimeout(() => { if (shell.isConnected) tour = editorTour((sel) => shell.querySelector(sel)); }, 700) : null;
+
   return function cleanup() {
+    clearTimeout(tourTimer);
+    if (document.querySelector('.tour')) tour?.end();
     if (dirty) doSave();
     clearTimeout(saveTimer);
     stopSim();
