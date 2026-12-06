@@ -1,5 +1,5 @@
 import { h } from './dom.js';
-import { auth, currentUser } from '../data/db.js';
+import { auth, currentUser, isCloud } from '../data/db.js';
 import { navigate } from '../router.js';
 
 export function nav(active) {
@@ -11,7 +11,7 @@ export function nav(active) {
     h('div', { class: 'spacer' }),
     u
       ? [h('span', { class: 'muted' }, `Hi, ${u.name.split(' ')[0]}`),
-        h('button', { class: 'btn sm', onclick: () => { auth.signOut(); navigate('/'); } }, 'Sign out')]
+        h('button', { class: 'btn sm', onclick: async () => { await auth.signOut(); navigate('/'); } }, 'Sign out')]
       : [h('a', { class: 'btn sm ghost', href: '#/login' }, 'Log in'), h('a', { class: 'btn sm primary', href: '#/signup' }, 'Start free')],
   );
 }
@@ -19,7 +19,9 @@ export function nav(active) {
 export function footer() {
   return h('footer', { class: 'footer' },
     h('span', null, '© ', new Date().getFullYear(), ' Sprocket Studio'),
-    h('span', null, 'Runs entirely in your browser. Your robots are saved on this device.'),
+    h('span', null, isCloud ? 'Build, code and simulate robots in your browser.' : 'Runs entirely in your browser. Your robots are saved on this device.'),
+    isCloud ? h('a', { href: '#/privacy' }, 'Privacy') : null,
+    isCloud ? h('a', { href: '#/terms' }, 'Terms') : null,
     h('a', { href: '#/tutorials' }, 'Tutorials'),
   );
 }

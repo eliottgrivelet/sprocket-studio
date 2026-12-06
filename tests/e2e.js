@@ -41,7 +41,7 @@ const P = await import('../js/data/projects.js');
 await step('landing renders + community seeded', async () => {
   await until(() => $('h1')?.textContent.includes('Build a robot'), 8000, 'landing');
   await until(() => db.getState().seeded, 4000, 'seed');
-  return `${P.listCommunity().length} community builds`;
+  return `${(await P.listCommunity()).length} community builds`;
 });
 await step('signup -> empty dashboard', async () => {
   await go('/signup');
@@ -96,7 +96,7 @@ await step('edit properties (position, size, color)', async () => {
   const ins = $$('.ed-right .xyz input');
   ins[1].value = '5'; ins[1].dispatchEvent(new Event('change'));
   await sleep(100);
-  const proj = P.listMine()[0];
+  const proj = (await P.listMine())[0];
   return `pos y input=${$$('.ed-right .xyz input')[1].value}`;
 });
 await step('electronics: add Arduino + LED, auto-wire validates', async () => {
@@ -118,7 +118,7 @@ await step('block coding loads + generates code', async () => {
 await step('C++ editor: type a sketch, live lint', async () => {
   await click('.tabs button', 'C++ Coding', { wait: 300 });
   const ta = await until(() => $('.code-stack textarea'));
-  const pins = P.listMine()[0];
+  const pins = (await P.listMine())[0];
   ta.value = 'void setup(){ Serial.begin(9600); }\nvoid loop(){ Serial.println("hello"); delay(200) }';
   ta.dispatchEvent(new Event('input'));
   await until(() => $('.code-err')?.style.display === 'block', 3000, 'lint error shown');
@@ -145,7 +145,7 @@ await step('back to build restores scene; autosave stored content + thumbnail', 
   await click('.modes button', 'BUILD', { wait: 300 });
   await until(() => $$('.olist > div').length >= 6, 3000, 'objects back');
   await sleep(1600);
-  const row = P.getProject(P.listMine()[0].id);
+  const row = await P.getProject((await P.listMine())[0].id);
   if (row.content.objects.length < 6) throw new Error(`saved ${row.content.objects.length} objects`);
   if (!/hello/.test(row.content.electronics.code)) throw new Error('code not saved');
   return `saved ${row.content.objects.length} objects, settings ${JSON.stringify(row.content.settings)}, thumb ${row.thumbnail ? 'yes' : 'no'}`;
@@ -174,7 +174,7 @@ await step('3D print tab: add gear, upload STL, change units, part STL export', 
   unitSel.value = 'mm'; unitSel.dispatchEvent(new Event('change')); await sleep(200);
   if (!byText('.ed-right button', 'STL')) throw new Error('no part STL button');
   await sleep(1500);
-  const row = P.getProject(P.listMine()[0].id);
+  const row = await P.getProject((await P.listMine())[0].id);
   const gear = row.content.objects.find((o) => o.type === 'gear'), cust = row.content.objects.find((o) => o.type === 'custom');
   if (gear?.params.teeth !== 32 || !cust?.params.asset) throw new Error('not saved');
   await click('.cat-tabs button', 'Shapes');
@@ -197,12 +197,12 @@ await step('dashboard card: publish flow', async () => {
   input.value = 'Rover X';
   await click('.modal .btn.primary', 'Publish');
   await until(() => byText('.badge', 'Public'), 3000, 'public badge');
-  return `${P.listCommunity().length} community builds`;
+  return `${(await P.listCommunity()).length} community builds`;
 });
 let token;
 await step('share link works logged out (read-only + Build your own)', async () => {
-  token = P.getOrCreateShareToken(P.listMine()[0].id);
-  db.auth.signOut();
+  token = await P.getOrCreateShareToken((await P.listMine())[0].id);
+  await db.auth.signOut();
   await go(`/share/${token}`);
   await until(() => $('.ed canvas') && byText('.ed-top button', 'Build your own'), 15000, 'read-only editor');
   if ($$('.part').length) throw new Error('library should be hidden in view mode');
@@ -214,19 +214,19 @@ await step('second user forks a community build', async () => {
   await go('/community');
   await click('.card button', 'Build your own', { wait: 400 });
   await until(() => $('.ed canvas') && $$('.olist > div').length > 0, 15000, 'forked editor');
-  const mine = P.listMine();
+  const mine = await P.listMine();
   if (mine.length !== 1 || !mine[0].forked_from) throw new Error('fork not created');
   return mine[0].title;
 });
 await step('RLS: other user cannot edit or delete', async () => {
-  const someoneElse = P.listCommunity().find((p) => p.user_id !== db.currentUser().id);
+  const someoneElse = (await P.listCommunity()).find((p) => p.user_id !== db.currentUser().id);
   let threw = 0;
-  try { P.updateProject(someoneElse.id, { title: 'hacked' }); } catch { threw++; }
-  try { P.deleteProject(someoneElse.id); } catch { threw++; }
+  try { await P.updateProject(someoneElse.id, { title: 'hacked' }); } catch { threw++; }
+  try { await P.deleteProject(someoneElse.id); } catch { threw++; }
   if (threw !== 2) throw new Error('writes were allowed');
 });
 await step('login / logout / bad password', async () => {
-  db.auth.signOut();
+  await db.auth.signOut();
   let msg = '';
   try { await db.auth.signIn({ email: 'ada@example.com', password: 'nope' }); } catch (e) { msg = e.message; }
   await db.auth.signIn({ email: 'ada@example.com', password: 'password123' });
@@ -234,9 +234,9 @@ await step('login / logout / bad password', async () => {
   return msg;
 });
 await step('password reset flow', async () => {
-  const tok = db.auth.requestReset('ada@example.com');
+  const tok = await db.auth.requestReset('ada@example.com');
   await db.auth.resetPassword(tok, 'newpassword1');
-  db.auth.signOut();
+  await db.auth.signOut();
   await db.auth.signIn({ email: 'ada@example.com', password: 'newpassword1' });
 });
 await go('/dashboard');

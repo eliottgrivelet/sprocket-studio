@@ -5,7 +5,7 @@ import { h, clear, toast, download, popupMenu } from '../ui/dom.js';
 import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale } from './catalog.js';
 import { getCached, preloadAssets, listAssets, deleteAsset, exportAssets } from '../data/assets.js';
 import { ACCEPT, UNITS, SAMPLES, importMesh, importFromUrl } from './importer.js';
-import { currentUser } from '../data/db.js';
+import { currentUser, isCloud } from '../data/db.js';
 import { openPartsSearch, parseModelUrl } from './parts-search.js';
 import { Viewport } from './viewport.js';
 import { combine, split, canCsg } from './csg.js';
@@ -58,7 +58,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   titleInput.addEventListener('change', () => {
     const t = titleInput.value.trim() || 'Untitled robot';
     titleInput.value = t; project.title = t;
-    if (!readOnly) { save({ title: t }); toast('Renamed'); }
+    if (!readOnly) Promise.resolve(save({ title: t })).then(() => toast('Renamed'), (e) => toast(e.message, 'error'));
   });
   const modeBtns = {};
   const modes = h('div', { class: 'modes' }, ...[['build', 'BUILD'], ['wiring', 'WIRING'], ['code', 'CODE'], ['sim', '▶ SIMULATE']].map(([id, label]) =>
@@ -179,20 +179,30 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     clearTimeout(saveTimer);
     saveTimer = setTimeout(doSave, 1200);
   }
+  // One save at a time; edits made while a save is in flight are saved right after.
+  let saving = null;
   function doSave() {
-    if (readOnly || !dirty) return;
+    if (readOnly || !dirty) return saving;
     clearTimeout(saveTimer);
+    if (saving) { saving.then(() => { if (dirty) doSave(); }); return saving; }
     // Same guard as the original: never overwrite a non-empty project with an empty scene.
     const prevCount = project.content?.objects?.length || 0;
-    if (!content.objects.length && prevCount > 3 && !confirm('Your robot is empty. Save anyway?')) { setStatus('Not saved', 'error'); return; }
-    try {
-      setStatus('Saving…');
-      const patch = { content: structuredClone(content) };
-      if (Date.now() - lastThumb > 8000 && mode !== 'sim') { patch.thumbnail = content.objects.length ? view.snapshot() : null; lastThumb = Date.now(); }
-      save(patch);
+    if (!content.objects.length && prevCount > 3 && !confirm('Your robot is empty. Save anyway?')) { setStatus('Not saved', 'error'); return null; }
+    setStatus('Saving…');
+    const patch = { content: structuredClone(content) };
+    if (Date.now() - lastThumb > 8000 && mode !== 'sim') { patch.thumbnail = content.objects.length ? view.snapshot() : null; lastThumb = Date.now(); }
+    dirty = false;
+    let pending;
+    try { pending = Promise.resolve(save(patch)); } catch (e) { pending = Promise.reject(e); } // local backend commits synchronously here
+    saving = pending.then(() => {
       project.content = patch.content;
-      dirty = false; setStatus('Saved');
-    } catch (e) { console.error(e); setStatus('Save failed', 'error'); toast(e.message, 'error', 5000); }
+      setStatus(dirty ? 'Unsaved changes' : 'Saved');
+    }, (e) => {
+      console.error(e);
+      dirty = true; // try again on the next change or on exit
+      setStatus('Save failed', 'error'); toast(e.message, 'error', 5000);
+    }).finally(() => { saving = null; });
+    return saving;
   }
 
   // ------------------------------------------------------------------ selection
@@ -886,10 +896,11 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   };
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', onKey);
-  const onUnload = (e) => { if (dirty) { doSave(); } };
+  // Start a last save; if it may not finish (cloud) the browser asks before leaving.
+  const onUnload = (e) => { if (dirty) doSave(); if (isCloud && saving) { e.preventDefault(); e.returnValue = ''; } };
   window.addEventListener('beforeunload', onUnload);
 
-  function exit() { if (dirty) doSave(); onExit(); }
+  async function exit() { if (dirty) doSave(); if (saving) { setStatus('Saving…'); await saving; } if (dirty) { toast('Your last changes could not be saved.', 'error', 6000); return; } onExit(); }
 
   // drop 3D-print files (or a dragged link) onto the viewport
   if (!readOnly) {

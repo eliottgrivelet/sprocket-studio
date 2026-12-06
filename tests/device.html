@@ -6,7 +6,7 @@ const q = new URLSearchParams(location.search);
 const f = document.getElementById('f');
 f.style.width = (q.get('w') || 390) + 'px'; f.style.height = (q.get('h') || 844) + 'px';
 let route = q.get('route') || '/';
-if (route === '/project/first') { const P = await import('../js/data/projects.js'); route = `/project/${P.listMine()[0].id}`; }
+if (route === '/project/first') { const P = await import('../js/data/projects.js'); route = `/project/${(await P.listMine())[0].id}`; }
 f.src = `../index.html#${route}`;
 const sel = q.get('click');
 for (let i = 0; i < 200; i++) {

@@ -60,18 +60,20 @@ function token(bytes = 18) {
 }
 export { token as randomToken };
 
-function emit() { const u = currentUser(); listeners.forEach((fn) => fn(u)); }
+function emit() { const u = localCurrentUser(); listeners.forEach((fn) => fn(u)); }
 
 function publicUser(u) { return u ? { id: u.id, email: u.email, name: u.name, created_at: u.created_at } : null; }
 
-export function currentUser() {
+function localCurrentUser() {
   const s = state.session;
   if (!s) return null;
   return publicUser(state.users.find((u) => u.id === s.user_id));
 }
 
-export const auth = {
-  getUser: () => currentUser(),
+const localAuth = {
+  cloud: false,
+  providers: [],
+  getUser: () => localCurrentUser(),
   onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 
   async signUp({ name, email, password }) {
@@ -140,3 +142,11 @@ export function ensureSystemUser() {
   }
   return u;
 }
+
+// ---- which backend: Supabase when configured (js/config.js), otherwise this browser
+import * as cloudBackend from './cloud.js';
+export const isCloud = cloudBackend.enabled;
+export const auth = isCloud ? cloudBackend.auth : localAuth;
+export const currentUser = isCloud ? cloudBackend.currentUser : localCurrentUser;
+// Before routing: restores the session (and finishes email/OAuth sign-ins in cloud mode).
+export async function initAuth() { return isCloud ? cloudBackend.init() : {}; }

@@ -5,7 +5,8 @@ import { getSharedProject } from '../data/projects.js';
 import editorPage from './editor-page.js';
 
 export default async function share({ app, params }) {
-  const project = getSharedProject(params.token);
+  let project;
+  try { project = await getSharedProject(params.token); } catch { project = null; }
   if (!project) {
     app.append(h('div', { class: 'boot' }, h('h1', null, 'Link expired or invalid'),
       h('p', null, 'Ask the owner for a fresh share link.'), h('a', { class: 'btn primary', href: '#/' }, 'Go to Sprocket Studio')));

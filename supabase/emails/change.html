@@ -1,0 +1,11 @@
+<!-- Supabase > Authentication > Emails > Confirm your new email. Subject: "Confirm your new email" -->
+<div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#0f172a">
+  <h2 style="margin:0 0 12px">Confirm your new email</h2>
+  <p style="line-height:1.5">Confirm this is your new email address.</p>
+  <p style="margin:24px 0">
+    <a href="{{ .SiteURL }}/?token_hash={{ .TokenHash }}&type=email_change&next=/dashboard"
+       style="background:#14b8a6;color:#04201d;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Confirm new email</a>
+  </p>
+  <p style="color:#64748b;font-size:13px">If the button doesn't work, copy this link into your browser:<br>
+    {{ .SiteURL }}/?token_hash={{ .TokenHash }}&amp;type=email_change&amp;next=/dashboard</p>
+</div>

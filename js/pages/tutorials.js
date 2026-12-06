@@ -15,10 +15,11 @@ const TUTORIALS = [
 ];
 
 export default function tutorials({ app }) {
-  const start = (t) => {
+  const start = async (t) => {
     if (!currentUser()) { navigate('/signup?redirect=/tutorials'); return; }
     const ex = t.make ? EXAMPLES[t.make]() : { title: 'My first robot', content: { version: '1.1', objects: [] } };
-    const row = createProject({ ...ex, title: `${t.title}` });
+    let row;
+    try { row = await createProject({ ...ex, title: `${t.title}` }); } catch (e) { toast(e.message, 'error'); return; }
     toast('Tutorial project created');
     navigate(`/project/${row.id}`);
   };

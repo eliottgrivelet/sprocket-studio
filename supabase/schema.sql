@@ -1,0 +1,192 @@
+-- Sprocket Studio database schema for Supabase.
+-- Run once in the Supabase dashboard: SQL Editor > New query > paste this file > Run.
+-- Safe to re-run: it drops and recreates the policies, functions and triggers.
+--
+-- Security model: the browser talks to Postgres directly with the public anon key,
+-- so every rule lives here as row-level security (RLS). The app never needs the
+-- service_role key; never put that key in the site.
+
+-- ---------------------------------------------------------------- profiles
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  name text not null default 'Maker' check (char_length(name) between 1 and 80),
+  created_at timestamptz not null default now()
+);
+alter table public.profiles enable row level security;
+drop policy if exists "profiles are readable" on public.profiles;
+create policy "profiles are readable" on public.profiles for select using (true);
+drop policy if exists "update own profile" on public.profiles;
+create policy "update own profile" on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
+
+-- New user -> profile row, named from sign-up form or the OAuth provider.
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, name)
+  values (new.id, left(coalesce(nullif(trim(new.raw_user_meta_data ->> 'name'), ''),
+                                nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''),
+                                nullif(trim(new.raw_user_meta_data ->> 'user_name'), ''),
+                                split_part(new.email, '@', 1), 'Maker'), 80))
+  on conflict (id) do nothing;
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
+
+-- ---------------------------------------------------------------- projects
+create table if not exists public.projects (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade default auth.uid(),
+  title text not null default 'Untitled robot' check (char_length(title) between 1 and 200),
+  description text not null default '' check (char_length(description) <= 2000),
+  content jsonb not null default '{"version":"1.1","objects":[]}'::jsonb,
+  status text not null default 'draft' check (status in ('draft', 'completed')),
+  thumbnail text check (thumbnail is null or (char_length(thumbnail) <= 400000 and thumbnail like 'data:image/%')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  completed_at timestamptz,
+  is_public boolean not null default false,
+  published_at timestamptz,
+  author_name text,
+  likes_count integer not null default 0,
+  forked_from uuid references public.projects (id) on delete set null,
+  constraint content_size check (pg_column_size(content) <= 5000000)
+);
+create index if not exists projects_user_idx on public.projects (user_id, updated_at desc);
+create index if not exists projects_public_idx on public.projects (likes_count desc, published_at desc) where is_public;
+alter table public.projects enable row level security;
+
+drop policy if exists "read own or public projects" on public.projects;
+create policy "read own or public projects" on public.projects for select using (is_public or auth.uid() = user_id);
+drop policy if exists "insert own projects" on public.projects;
+create policy "insert own projects" on public.projects for insert with check (auth.uid() = user_id);
+drop policy if exists "update own projects" on public.projects;
+create policy "update own projects" on public.projects for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "delete own projects" on public.projects;
+create policy "delete own projects" on public.projects for delete using (auth.uid() = user_id);
+
+-- Server-maintained columns: clients can't fake likes, authorship or timestamps.
+create or replace function public.projects_before_write() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  -- trusted internal updates (likes recount, fork link) set this flag for their transaction
+  if current_setting('sprocket.internal', true) = 'on' then return new; end if;
+  if tg_op = 'INSERT' then
+    new.created_at := now();
+    new.likes_count := 0;
+    new.published_at := case when new.is_public then now() end;
+  else
+    new.id := old.id; new.user_id := old.user_id; new.created_at := old.created_at;
+    new.likes_count := old.likes_count; new.forked_from := old.forked_from;
+    if new.is_public and not old.is_public then new.published_at := now();
+    elsif not new.is_public then new.published_at := null;
+    else new.published_at := old.published_at; end if;
+  end if;
+  new.updated_at := now();
+  new.author_name := (select name from public.profiles where id = new.user_id);
+  return new;
+end $$;
+drop trigger if exists projects_before_write on public.projects;
+create trigger projects_before_write before insert or update on public.projects for each row execute function public.projects_before_write();
+
+-- Renaming yourself updates the author name on your projects.
+create or replace function public.profiles_after_update() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.name is distinct from old.name then
+    update public.projects set author_name = new.name where user_id = new.id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists profiles_after_update on public.profiles;
+create trigger profiles_after_update after update on public.profiles for each row execute function public.profiles_after_update();
+
+-- ---------------------------------------------------------------- likes
+create table if not exists public.project_likes (
+  project_id uuid not null references public.projects (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade default auth.uid(),
+  created_at timestamptz not null default now(),
+  primary key (project_id, user_id)
+);
+alter table public.project_likes enable row level security;
+drop policy if exists "read own likes" on public.project_likes;
+create policy "read own likes" on public.project_likes for select using (auth.uid() = user_id);
+drop policy if exists "like public projects" on public.project_likes;
+create policy "like public projects" on public.project_likes for insert
+  with check (auth.uid() = user_id and exists (select 1 from public.projects p where p.id = project_id and p.is_public));
+drop policy if exists "unlike" on public.project_likes;
+create policy "unlike" on public.project_likes for delete using (auth.uid() = user_id);
+
+create or replace function public.recount_likes() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare pid uuid := coalesce(new.project_id, old.project_id);
+begin
+  perform set_config('sprocket.internal', 'on', true);
+  update public.projects set likes_count = (select count(*) from public.project_likes where project_id = pid) where id = pid;
+  perform set_config('sprocket.internal', 'off', true);
+  return null;
+end $$;
+drop trigger if exists likes_recount on public.project_likes;
+create trigger likes_recount after insert or delete on public.project_likes for each row execute function public.recount_likes();
+
+-- ---------------------------------------------------------------- share links
+create table if not exists public.project_shares (
+  token text primary key check (char_length(token) between 20 and 64),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.project_shares enable row level security;
+drop policy if exists "owner manages shares" on public.project_shares;
+create policy "owner manages shares" on public.project_shares for all
+  using (exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()))
+  with check (exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()));
+
+-- Anyone holding a share token can read that one project (even if private).
+create or replace function public.get_shared_project(p_token text) returns setof public.projects
+language sql stable security definer set search_path = public as $$
+  select p.* from public.projects p join public.project_shares s on s.project_id = p.id where s.token = p_token limit 1;
+$$;
+revoke all on function public.get_shared_project(text) from public;
+grant execute on function public.get_shared_project(text) to anon, authenticated;
+
+-- Forking keeps a link to the source; the column is protected from clients,
+-- so forks go through this function (which checks the caller can read the source).
+create or replace function public.fork_project(p_source uuid, p_token text default null) returns public.projects
+language plpgsql security definer set search_path = public as $$
+declare src public.projects; dst public.projects;
+begin
+  if auth.uid() is null then raise exception 'You need to be signed in.'; end if;
+  select * into src from public.projects p where p.id = p_source
+    and (p.is_public or p.user_id = auth.uid()
+         or exists (select 1 from public.project_shares s where s.project_id = p.id and s.token = p_token));
+  if not found then raise exception 'Couldn''t find that robot.'; end if;
+  insert into public.projects (user_id, title, description, content, thumbnail)
+  values (auth.uid(), left(coalesce(src.title, 'Robot') || ' (copy)', 200), src.description, src.content, src.thumbnail)
+  returning * into dst;
+  perform set_config('sprocket.internal', 'on', true);
+  update public.projects set forked_from = src.id where id = dst.id returning * into dst;
+  perform set_config('sprocket.internal', 'off', true);
+  return dst;
+end $$;
+revoke all on function public.fork_project(uuid, text) from public;
+grant execute on function public.fork_project(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------- 3D-print meshes (Storage)
+-- Bucket "meshes": files named <asset id>.bin (asset ids are "mesh_" + a random UUID).
+-- Meshes are needed to view public and shared robots, so reads are public. Signed-in
+-- users can add new files (never overwrite: there is no update policy) and delete
+-- only their own. 25 MB per file.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('meshes', 'meshes', true, 26214400)
+on conflict (id) do update set public = true, file_size_limit = 26214400;
+
+drop policy if exists "upload own meshes" on storage.objects;
+create policy "upload own meshes" on storage.objects for insert to authenticated
+  with check (bucket_id = 'meshes' and name ~ '^mesh_[0-9a-f-]{13,36}\.bin$');
+drop policy if exists "delete own meshes" on storage.objects;
+create policy "delete own meshes" on storage.objects for delete to authenticated
+  using (bucket_id = 'meshes' and owner_id = auth.uid()::text);
+-- Postgres only lets you delete rows you can see, so meshes need a read policy too
+-- (they're public anyway: anyone can download them by URL).
+drop policy if exists "read meshes" on storage.objects;
+create policy "read meshes" on storage.objects for select using (bucket_id = 'meshes');

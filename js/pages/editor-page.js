@@ -9,7 +9,13 @@ import { navigate } from '../router.js';
 
 export default async function editorPage({ app, params, readOnly = false, project: given, backTo }) {
   const u = currentUser();
-  const project = given || P.getProject(params.id);
+  let project = given;
+  if (!project) {
+    app.append(h('div', { class: 'boot' }, h('span', { class: 'spinner' }), h('p', null, 'Loading…')));
+    try { project = await P.getProject(params.id); }
+    catch (e) { app.innerHTML = ''; app.append(h('div', { class: 'boot' }, h('h1', null, "Can't open this project"), h('p', null, e.message), h('button', { class: 'btn primary', onclick: () => location.reload() }, 'Retry'))); return null; }
+    app.innerHTML = '';
+  }
   if (!project) {
     app.append(h('div', { class: 'boot' }, h('h1', null, "Can't open this project"),
       h('p', null, "That project doesn't exist or you don't have access to it."),
@@ -26,7 +32,7 @@ export default async function editorPage({ app, params, readOnly = false, projec
   catch (e) {
     console.error(e);
     app.innerHTML = '';
-    app.append(h('div', { class: 'boot' }, h('h1', null, "Couldn't open the workshop"), h('p', null, 'The 3D engine failed to load. Check your internet connection (libraries come from a CDN) and try again.'),
+    app.append(h('div', { class: 'boot' }, h('h1', null, "Couldn't open the workshop"), h('p', null, 'The 3D engine failed to load. Check your connection and try again.'),
       h('button', { class: 'btn primary', onclick: () => location.reload() }, 'Retry')));
     return null;
   }
@@ -34,11 +40,11 @@ export default async function editorPage({ app, params, readOnly = false, projec
   const cleanup = await mountEditor(app, {
     project, readOnly,
     authorLine: readOnly ? `by ${project.author_name || 'a maker'}` : '',
-    save: (patch) => { const row = P.updateProject(project.id, patch); project.updated_at = row.updated_at; },
+    save: async (patch) => { const row = await P.updateProject(project.id, patch); project.updated_at = row.updated_at; },
     onExit: () => navigate(backTo || (u ? (readOnly ? '/community' : '/dashboard') : '/community')),
-    onFork: () => {
+    onFork: async () => {
       if (!u) { navigate(`/login?redirect=${encodeURIComponent(location.hash.slice(1))}`); return; }
-      try { const row = P.fork(project.id); toast('Copied to your workshop. Build away!'); navigate(`/project/${row.id}`); }
+      try { const row = await P.fork(project.id, project); toast('Copied to your workshop. Build away!'); navigate(`/project/${row.id}`); }
       catch (e) { toast(e.message, 'error'); }
     },
   });

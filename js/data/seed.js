@@ -1,6 +1,7 @@
 // First-run seed: example robots published to the community by a system user.
 import { getState, commit, ensureSystemUser, now } from './db.js';
-import { createProject } from './projects.js';
+import { createProject } from './projects-local.js';
+import { enabled as cloud } from './cloud.js';
 import { newObject } from '../editor/catalog.js';
 import { SKETCHES } from '../editor/sketches.js';
 import { renderThumbnail } from '../editor/thumb.js';
@@ -169,6 +170,7 @@ void loop() {
 export const EXAMPLES = { lineFollower, avoider, battleBot, blocksDemo };
 
 export async function seedIfNeeded() {
+  if (cloud) return; // the hosted site starts with an empty community
   const s = getState();
   if (s.seeded) return;
   const sys = ensureSystemUser();

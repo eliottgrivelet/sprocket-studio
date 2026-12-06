@@ -7,7 +7,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await sleep(400);
 if (q.get('path')) location.hash = '#' + q.get('path');
 if (q.get('title')) {
-  const p = P.listCommunity().find((x) => x.title.includes(q.get('title')));
+  const p = (await P.listCommunity()).find((x) => x.title.includes(q.get('title')));
   location.hash = `#/view/${p.id}`;
   for (let i = 0; i < 100 && !document.querySelector('.ed canvas'); i++) await sleep(100);
   const mode = q.get('mode');
@@ -25,7 +25,7 @@ if (q.get('print')) {
   const types = Object.values(CATALOG).filter((d) => d.printable).map((d) => d.type);
   const objects = types.map((t, i) => newObject(t, { id: `p${i}`, position: { x: ((i % 4) - 1.5) * 0.06, y: 0.012, z: Math.floor(i / 4) * 0.07 - 0.03 } }));
   objects.push(newObject('custom', { id: 'imp', name: meta.name, position: { x: 0.03, y: 0.03, z: -0.1 }, params: { asset: meta.id, unit: meta.unit, scale: 0.3 } }));
-  const row = P.createProject({ title: 'Print shop', content: { version: '1.1', objects } });
+  const row = await P.createProject({ title: 'Print shop', content: { version: '1.1', objects } });
   location.hash = `#/project/${row.id}`;
   for (let i = 0; i < 100 && !document.querySelector('.ed canvas'); i++) await sleep(100);
   await sleep(300);
@@ -47,7 +47,7 @@ if (q.get('gadgets')) { // OLED + knob + encoder motor, running in the simulator
     newObject('motor_enc', { id: 'M', position: p(0.0, 0.019, -0.03) }),
   ];
   const electronics = { controller: 'U', connections: { D: { SDA: 18, SCL: 19 }, P: { SIG: 14 }, M: { IN1: 5, IN2: 6, A: 2, B: 4 } }, code: SKETCHES.oled.code, codeMode: 'code' };
-  const row = P.createProject({ title: 'Gadgets', content: { version: '1.1', objects, electronics } });
+  const row = await P.createProject({ title: 'Gadgets', content: { version: '1.1', objects, electronics } });
   location.hash = `#/project/${row.id}`;
   for (let i = 0; i < 100 && !document.querySelector('.ed canvas'); i++) await sleep(100);
   await sleep(300);
@@ -66,7 +66,7 @@ if (q.get('claw')) { // stepper + gripper demo
     newObject('box', { id: 'X', name: 'Block', position: p(0.04, 0.016, 0), params: { x: 0.02, y: 0.02, z: 0.02 }, color: '#f59e0b' }),
     newObject('arduino', { id: 'U', position: p(-0.04, 0.0068, 0.02) }),
   ];
-  const row = P.createProject({ title: 'Claw', content: { version: '1.1', objects } });
+  const row = await P.createProject({ title: 'Claw', content: { version: '1.1', objects } });
   location.hash = `#/project/${row.id}`;
   for (let i = 0; i < 100 && !document.querySelector('.ed canvas'); i++) await sleep(100);
   await sleep(300);

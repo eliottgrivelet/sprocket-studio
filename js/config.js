@@ -4,4 +4,5 @@ export const CONFIG = {
   supabaseUrl: '',
   supabaseAnonKey: '',
   siteName: 'Sprocket Studio',
+  ...(globalThis.__SPROCKET_TEST_CONFIG || {}), // test pages only
 };

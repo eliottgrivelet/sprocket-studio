@@ -285,3 +285,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600;
   .ed-right { right: 0; transform: translateX(105%); }
   .ed-main.show-left .ed-left, .ed-main.show-right .ed-right { transform: none; }
 }
+
+/* ---------- sign-in extras (hosted mode) ---------- */
+.social-list { display: flex; flex-direction: column; gap: 8px; }
+.btn.social { justify-content: center; gap: 10px; background: var(--bg); }
+.or { display: flex; align-items: center; gap: 10px; color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.linkish { background: none; border: 0; padding: 0; color: var(--teal); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.linkish:hover { text-decoration: underline; }

@@ -6,6 +6,8 @@
 // cache lets the 3D code build parts synchronously once preloadAssets() has run.
 
 import * as THREE from 'three';
+import { enabled as cloudEnabled, client as cloudClient } from './cloud.js';
+import { CONFIG } from '../config.js';
 
 const DB_NAME = 'sprocket-assets', STORE = 'meshes';
 const cache = new Map(); // id -> { meta, geometry }
@@ -59,8 +61,9 @@ const metaOf = (rec) => ({ id: rec.id, name: rec.name, format: rec.format, unit:
   size: rec.size, volume: rec.volume, owner: rec.owner, created_at: rec.created_at, source: rec.source, attribution: rec.attribution || null });
 
 // rec: { id, name, format, unit, positions: Float32Array, index: Uint32Array|null, triangles, size:{x,y,z}, volume, owner, source }
-export async function putAsset(rec) {
+export async function putAsset(rec, { upload = true } = {}) {
   await tx('readwrite', (s) => s.put(rec));
+  if (cloudEnabled && upload) await uploadMesh(rec); // so other devices and viewers can load it
   cache.set(rec.id, { meta: metaOf(rec), geometry: toGeometry(rec) });
   return metaOf(rec);
 }
@@ -88,7 +91,8 @@ export async function preloadAssets(content) {
   const missing = [];
   for (const id of assetIdsIn(content)) {
     if (cache.has(id)) continue;
-    const rec = await getRaw(id).catch(() => null);
+    let rec = await getRaw(id).catch(() => null);
+    if (!rec && cloudEnabled) rec = await downloadMesh(id);
     if (rec) cache.set(id, { meta: metaOf(rec), geometry: toGeometry(rec) });
     else missing.push(id);
   }
@@ -115,3 +119,54 @@ export async function importAssets(bundle, ownerId) {
     await putAsset({ ...a, id, owner: ownerId ?? a.owner, positions: new Float32Array(unb64(a.positions)), index: a.index ? new Uint32Array(unb64(a.index)) : null });
   }
 }
+
+// --- hosted mode: meshes also live in Supabase Storage (bucket "meshes", <id>.bin)
+// File layout: "SPM1" | u32 meta length | meta JSON | Float32 positions | Uint32 index
+const MAGIC = 0x314d5053; // "SPM1"
+function encodeMesh(rec) {
+  const meta = new TextEncoder().encode(JSON.stringify({ ...metaOf(rec), nPos: rec.positions.length, nIdx: rec.index?.length || 0 }));
+  const pad = (4 - ((8 + meta.length) % 4)) % 4;
+  const head = 8 + meta.length + pad;
+  const buf = new ArrayBuffer(head + rec.positions.byteLength + (rec.index?.byteLength || 0));
+  const dv = new DataView(buf);
+  dv.setUint32(0, MAGIC, true); dv.setUint32(4, meta.length, true);
+  new Uint8Array(buf, 8, meta.length).set(meta);
+  new Float32Array(buf, head, rec.positions.length).set(rec.positions);
+  if (rec.index) new Uint32Array(buf, head + rec.positions.byteLength, rec.index.length).set(rec.index);
+  return buf;
+}
+function decodeMesh(buf) {
+  const dv = new DataView(buf);
+  if (buf.byteLength < 8 || dv.getUint32(0, true) !== MAGIC) throw new Error('Not a Sprocket mesh file');
+  const len = dv.getUint32(4, true);
+  const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len)));
+  const head = 8 + len + ((4 - ((8 + len) % 4)) % 4);
+  const positions = new Float32Array(buf.slice(head, head + meta.nPos * 4));
+  const index = meta.nIdx ? new Uint32Array(buf.slice(head + meta.nPos * 4, head + meta.nPos * 4 + meta.nIdx * 4)) : null;
+  delete meta.nPos; delete meta.nIdx;
+  return { ...meta, positions, index };
+}
+const validId = (id) => /^mesh_[0-9a-f-]{13,36}$/.test(id);
+
+async function uploadMesh(rec) {
+  if (!validId(rec.id)) return;
+  const { error } = await cloudClient().storage.from('meshes')
+    .upload(`${rec.id}.bin`, new Blob([encodeMesh(rec)], { type: 'application/octet-stream' }), { upsert: false, cacheControl: '31536000' });
+  // "already exists" is fine: meshes are immutable, so the stored copy is the same one
+  if (error && !/exists|Duplicate/i.test(error.message)) throw new Error(`Couldn't upload the mesh: ${error.message}`);
+}
+
+async function downloadMesh(id) {
+  if (!validId(id)) return null;
+  try {
+    const res = await fetch(`${CONFIG.supabaseUrl}/storage/v1/object/public/meshes/${id}.bin`);
+    if (!res.ok) return null;
+    const rec = decodeMesh(await res.arrayBuffer());
+    if (rec.id !== id) return null;
+    await tx('readwrite', (s) => s.put(rec)).catch(() => {}); // keep a local copy
+    return rec;
+  } catch (e) { console.warn('mesh download failed', id, e); return null; }
+}
+
+// Exposed for tests.
+export const _meshCodec = { encodeMesh, decodeMesh };

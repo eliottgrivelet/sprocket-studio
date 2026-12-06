@@ -1,6 +1,7 @@
 import { route, resolve, navigate, parseHash } from './router.js';
-import { currentUser } from './data/db.js';
+import { currentUser, initAuth } from './data/db.js';
 import { seedIfNeeded } from './data/seed.js';
+import { toast } from './ui/dom.js';
 
 // RequireAuth equivalent: bounce to /login?redirect=<path>.
 const requireAuth = ({ path }) => {
@@ -27,7 +28,19 @@ route('/project/$id', () => import('./pages/editor-page.js'), { guard: requireAu
 route('/view/$id', () => import('./pages/editor-page.js').then((m) => ({ default: (ctx) => m.default({ ...ctx, readOnly: true }) })));
 route('/share/$token', () => import('./pages/share.js'));
 
-seedIfNeeded().catch((e) => console.warn('seed failed', e)).finally(() => {
-  if (!parseHash().path || location.hash === '') history.replaceState(null, '', '#/');
+async function boot() {
+  let next = null;
+  try {
+    const r = await initAuth();
+    next = r.next;
+    if (r.error) setTimeout(() => toast(r.error, 'error', 8000), 300);
+  } catch (e) {
+    console.error(e);
+    setTimeout(() => toast("Couldn't reach the server. You can browse, but signing in won't work until it's back.", 'error', 8000), 300);
+  }
+  await seedIfNeeded().catch((e) => console.warn('seed failed', e));
+  if (next) history.replaceState(null, '', `#${next}`);
+  else if (!parseHash().path || location.hash === '') history.replaceState(null, '', '#/');
   resolve();
-});
+}
+boot();

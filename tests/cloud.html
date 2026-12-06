@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>C running</title>
+  <meta name="description" content="Sprocket Studio: a browser-based 3D robot workshop. Build a robot, wire it, code it, simulate it, battle it." />
+  <meta name="theme-color" content="#14b8a6" />
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="../vendor/fonts/fonts.css" />
+  <link rel="stylesheet" href="../css/app.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../vendor/three/build/three.module.js",
+      "three/addons/": "../vendor/three/addons/",
+      "rapier": "../vendor/rapier/rapier.es.js",
+      "three-bvh-csg": "../vendor/three-bvh-csg/index.module.js",
+      "three-mesh-bvh": "../vendor/three-mesh-bvh/index.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app" hidden>
+    <div class="boot"><span class="spinner"></span><p>Loading your workshop…</p></div>
+  </div>
+  <div id="toasts" aria-live="polite"></div>
+  <script type="module" src="cloud.js"></script>
+</body>
+</html>

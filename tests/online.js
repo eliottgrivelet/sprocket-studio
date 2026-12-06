@@ -51,7 +51,7 @@ await step('Printables client: search, model files, off-site link refused', asyn
 
 await step('open editor, Print tab, "Find parts online" opens on Printables', async () => {
   await auth.signUp({ name: 'Tess', email: 'tess@example.com', password: 'password123' });
-  const row = P.createProject({ title: 'Online test', content: { version: '1.1', objects: [] } });
+  const row = await P.createProject({ title: 'Online test', content: { version: '1.1', objects: [] } });
   location.hash = `#/project/${row.id}`;
   await until(() => $('.ed canvas'), 8000, 'editor');
   await click(await until(() => byText('.cat-tabs button', 'Print'), 3000, 'print tab'));
@@ -95,7 +95,7 @@ await step('Thingiverse: Add to robot via redirecting download, credit says Thin
   const credit = await until(() => byText('.tv-credit', 'Thingiverse'), 3000, 'credit');
   if (!byText('.ed-right .tiny', '25 × 25 × 25 mm')) throw new Error('size');
   await sleep(1500);
-  const objs = P.getProject(P.listMine()[0].id).content.objects.filter((o) => o.type === 'custom');
+  const objs = (await P.getProject((await P.listMine())[0].id)).content.objects.filter((o) => o.type === 'custom');
   if (objs.length !== 2) throw new Error(`${objs.length} custom parts saved`);
   return credit.textContent;
 });

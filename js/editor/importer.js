@@ -147,7 +147,7 @@ export async function importMesh(name, bytes, { owner, source, attribution } = {
   for (let i = 0; i < positions.length; i += 3) { positions[i] -= c.x; positions[i + 1] -= c.y; positions[i + 2] -= c.z; }
   const triangles = index.length / 3;
   return putAsset({
-    id: `mesh_${crypto.randomUUID().slice(0, 13)}`,
+    id: `mesh_${crypto.randomUUID()}`,
     name: name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60) || 'Imported part',
     format, unit: guessUnit(format, Math.max(size.x, size.y, size.z)),
     positions, index: Uint32Array.from(index), triangles, originalTriangles: originalTris,
