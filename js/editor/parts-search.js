@@ -1,20 +1,35 @@
 // "Find parts online" window: pick a site -> search -> open a model -> pick a file -> import.
-//   Printables   public API, no account (via serve.ps1)
-//   Thingiverse  needs a free app token, kept by serve.ps1
-//   MakerWorld   no public API and downloads need a Bambu login, so we open
-//                MakerWorld's own search and the user drops the file in
+//   Thingiverse  searched here through our server (it keeps the app token)
+//   Printables   blocks requests from cloud servers and allows no cross-site calls,
+//                so, like MakerWorld, we open its own search in a new tab and
+//                the user drops the downloaded file in
+//   MakerWorld   no public API and downloads need a Bambu login (same approach)
 import { h, clear, modal } from '../ui/dom.js';
 import * as TV from '../data/thingiverse.js';
-import * as PR from '../data/printables.js';
 
 const kb = (n) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
 export const SITES = {
-  printables: { label: 'Printables', api: PR, noun: 'model' },
   thingiverse: { label: 'Thingiverse', api: TV, noun: 'Thing' },
-  makerworld: { label: 'MakerWorld', external: true },
+  printables: {
+    label: 'Printables',
+    external: {
+      search: (q) => `https://www.printables.com/search/models?q=${encodeURIComponent(q)}`,
+      model: (id) => `https://www.printables.com/model/${id}`,
+      why: "Printables doesn't let other websites search it, so it opens in a new tab. ",
+      steps: ['Find a model there, click ', 'Download', ' (choose the STL files), then drop a file onto the 3D view. It becomes a part like any upload.'],
+    },
+  },
+  makerworld: {
+    label: 'MakerWorld',
+    external: {
+      search: (q) => `https://makerworld.com/en/search/models?keyword=${encodeURIComponent(q)}`,
+      why: "It has no public API, and downloads need a Bambu Lab sign-in, so it can't be searched from here. ",
+      steps: ['Find a model there, click ', 'Download', ' (STL or 3MF), then drop the file onto the 3D view. It becomes a part like any upload.'],
+    },
+  },
 };
-let lastSite = 'printables';
+let lastSite = 'thingiverse';
 const memory = {}; // per-site last query/page, kept while the page is open
 
 // Which site/model a pasted URL points at (or null).
@@ -48,31 +63,33 @@ export function openPartsSearch({ onImport, site = lastSite, initialThing = null
 
     async function start(thingId) {
       const S = SITES[site];
-      if (S.external) return showExternal();
+      if (S.external) return showExternal(thingId);
       clear(body); body.append(msg('Checking connection…'));
       const st = await S.api.status();
       if (st.configured) { if (thingId) showThing(thingId); else showSearch(); }
       else if (st.code === 'no_server') { clear(body); body.append(msg(st.error, 'error-text')); }
-      else if (st.canConfigure === false) { clear(body); body.append(msg('Thingiverse search is not set up on this site yet. Try Printables, or import a file from your computer.', 'muted')); }
+      else if (st.canConfigure === false) { clear(body); body.append(msg('Thingiverse search is not set up on this site yet. Try the Printables or MakerWorld tabs, or import a file from your computer.', 'muted')); }
       else showConnect(null, thingId);
     }
 
-    function showExternal() {
+    function showExternal(modelId) {
+      const S = SITES[site], X = S.external;
       clear(body);
-      const q = h('input', { class: 'input', placeholder: 'Search MakerWorld…', value: memory.makerworld?.q || '' });
+      const open = (url) => window.open(url, '_blank', 'noopener');
+      const q = h('input', { class: 'input', placeholder: `Search ${S.label}…`, value: memory[site]?.q || '' });
       const go = () => {
         const term = q.value.trim(); if (!term) return;
-        memory.makerworld = { q: term };
-        window.open(`https://makerworld.com/en/search/models?keyword=${encodeURIComponent(term)}`, '_blank', 'noopener');
+        memory[site] = { q: term };
+        open(X.search(term));
       };
       q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+      const [a, b, c] = X.steps;
       body.append(
-        h('div', { class: 'row' }, q, h('button', { class: 'btn primary', onclick: go }, 'Open on MakerWorld ↗')),
-        h('div', { class: 'tv-note' },
-          h('b', null, 'MakerWorld opens in a new tab. '),
-          'It has no public API, its site blocks automated access, and downloads need a Bambu Lab sign-in, so it can\'t be searched from here. ',
-          'Find a model there, click ', h('b', null, 'Download'), ' (STL or 3MF), then drop the file onto the 3D view. It becomes a part like any upload.'),
-        h('div', { class: 'tiny' }, 'Tip: Printables and Thingiverse can be searched right here, and their files import in one click.'));
+        modelId && X.model ? h('div', { class: 'row', style: { marginBottom: '10px' } },
+          h('button', { class: 'btn primary', onclick: () => open(X.model(modelId)) }, `Open this model on ${S.label} ↗`)) : null,
+        h('div', { class: 'row' }, q, h('button', { class: modelId ? 'btn' : 'btn primary', onclick: go }, `Open on ${S.label} ↗`)),
+        h('div', { class: 'tv-note' }, h('b', null, `${S.label} opens in a new tab. `), X.why, a, h('b', null, b), c),
+        h('div', { class: 'tiny' }, 'Tip: Thingiverse can be searched right here, and its files import in one click.'));
       setTimeout(() => q.focus(), 30);
     }
 

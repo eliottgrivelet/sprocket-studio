@@ -448,7 +448,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     return h('div', { class: 'sec' }, h('h4', null, 'Your own parts'), tvBtn, drop,
       h('div', { class: 'row', style: { margin: '8px 0 4px' } }, urlIn, h('button', { class: 'btn sm', onclick: () => urlIn.value.trim() && importLink(urlIn.value) }, 'Import')),
       samples,
-      h('div', { class: 'tiny', style: { margin: '6px 0' } }, 'Searches Printables, Thingiverse and MakerWorld. You can also paste a model link above.'),
+      h('div', { class: 'tiny', style: { margin: '6px 0' } }, 'Searches Thingiverse, and opens Printables and MakerWorld in a new tab. You can also paste a model link above.'),
       h('h4', { style: { marginTop: '12px' } }, 'My uploads'), mine);
   }
 

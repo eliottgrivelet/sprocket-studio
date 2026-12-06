@@ -1,7 +1,6 @@
-// Tests for the Cloudflare Pages Functions in /functions, run in the browser with
+// Tests for the Cloudflare Pages Functions in /functions and worker/index.js, run in the browser with
 // fetch and caches.default stubbed (no wrangler needed). Logs "[F] PASS|FAIL ...".
 import { onRequest as tv } from '../functions/api/thingiverse/[[path]].js';
-import { onRequest as pr } from '../functions/api/printables/[[path]].js';
 
 const results = [];
 const log = (s) => { console.log(s); const p = document.createElement('pre'); p.textContent = s; document.body.append(p); };
@@ -110,45 +109,13 @@ await test('thingiverse: bad token upstream -> clear 502 message', async () => {
 
 await test('rate limit: 61st search in a minute from one IP gets 429', async () => {
   reset();
-  routes.push([/printables\.com\/graphql/, () => new Response('{"data":{}}', { status: 200 })]);
+  routes.push([/api\.thingiverse\.com/, () => new Response('{"hits":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } })]);
+  const env = { THINGIVERSE_TOKEN: 'tok_abcdef' };
   let last;
-  for (let i = 0; i < 61; i++) last = await ctx(pr, `search?q=gear${i}`, { ip: '9.9.9.9' });
-  const other = await ctx(pr, 'search?q=gear', { ip: '8.8.8.8' });
+  for (let i = 0; i < 61; i++) last = await ctx(tv, `search?q=gear${i}`, { env, ip: '9.9.9.9' });
+  const other = await ctx(tv, 'search?q=gear', { env, ip: '8.8.8.8' });
   assert(last.status === 429 && other.status === 200, `${last.status} ${other.status}`);
   return 'other IPs unaffected';
-});
-
-await test('printables: search sends the fixed query with variables', async () => {
-  reset();
-  routes.push([/printables\.com\/graphql/, () => new Response('{"data":{"searchPrints2":{"totalCount":1,"items":[]}}}', { status: 200 })]);
-  const r = await ctx(pr, 'search?q=servo%22%20horn&page=3');
-  assert(r.status === 200, r.status);
-  const sent = JSON.parse(calls[0].init.body);
-  assert(sent.query.startsWith('query S(') && sent.variables.q === 'servo" horn' && sent.variables.offset === 48, JSON.stringify(sent.variables));
-  return JSON.stringify(sent.variables);
-});
-
-await test('printables: download only from files.printables.com', async () => {
-  reset();
-  let link = 'https://evil.example/x.stl';
-  routes.push([/printables\.com\/graphql/, () => new Response(JSON.stringify({ data: { getDownloadLink: { ok: true, output: { link } } } }), { status: 200 })]);
-  routes.push([/files\.printables\.com/, () => new Response(new Uint8Array(10), { status: 200 })]);
-  const bad = await ctx(pr, 'file/1/2');
-  link = 'https://files.printables.com/media/prints/1/stls/2/bracket.stl';
-  const good = await ctx(pr, 'file/1/2');
-  assert(bad.status === 502 && good.status === 200 && decodeURIComponent(good.headers.get('X-File-Name')) === 'bracket.stl', `${bad.status} ${good.status}`);
-  assert(!calls.some((c) => c.url.includes('evil.example')), 'fetched the bad host');
-  return 'evil.example refused';
-});
-
-await test('printables: upstream failure is a JSON 502, not a crash', async () => {
-  reset();
-  routes.push([/api\.printables\.com/, () => new Response('blocked', { status: 403 })]);
-  const r = await ctx(pr, 'search?q=gripper', { ip: '7.7.7.7' }).catch((e) => ({ status: 'threw', e }));
-  assert(r.status === 502, `got ${r.status} ${r.e?.message || ''}`);
-  const b = await r.json();
-  assert(/HTTP 403/.test(b.error), b.error);
-  return b.error;
 });
 
 await test('worker: /js/config.js comes from runtime variables (URL cleaned, providers filtered)', async () => {
@@ -173,12 +140,12 @@ await test('worker: routes /api/* to the handlers, everything else to static ass
   const c = { waitUntil: (p) => pending.push(p) };
   const st = await (await worker.fetch(new Request('https://site.example/api/thingiverse/status', { headers: { 'CF-Connecting-IP': '9.9.9.9' } }), env, c)).json();
   const page = await (await worker.fetch(new Request('https://site.example/index.html'), env, c)).text();
-  const miss = await worker.fetch(new Request('https://site.example/api/printables/nope'), env, c);
+  const gone = await (await worker.fetch(new Request('https://site.example/api/printables/search?q=x'), env, c)).text();
   await Promise.all(pending);
   assert(st.configured === true && st.canConfigure === false, JSON.stringify(st));
   assert(page === 'static:/index.html', page);
-  assert(miss.status === 404, `printables unknown path -> ${miss.status}`);
-  return 'status ok, assets ok, unknown api 404';
+  assert(gone === 'static:/api/printables/search', `removed Printables proxy should fall through to static files: ${gone}`);
+  return 'status ok, assets ok, no Printables proxy';
 });
 
 globalThis.fetch = realFetch;

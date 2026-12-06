@@ -1,16 +1,15 @@
 // Cloudflare Worker entry (wrangler.jsonc). The site itself is static files in
 // dist/ served by Workers Static Assets (with dist/_headers). This Worker only runs
 // for the paths listed in wrangler.jsonc `run_worker_first`:
-//   /api/thingiverse/*, /api/printables/*  -> the same handlers Pages Functions use
+//   /api/thingiverse/*                     -> the same handler Pages Functions use
 //   /js/config.js                          -> public config from the Worker's
 //                                             runtime variables (dashboard → Settings →
 //                                             Variables and secrets)
 // Everything else falls through to the static files.
 
 import { onRequest as thingiverse } from '../functions/api/thingiverse/[[path]].js';
-import { onRequest as printables } from '../functions/api/printables/[[path]].js';
 
-const API = { thingiverse, printables };
+const API = { thingiverse };
 
 // AUTH_PROVIDERS: comma list of google/github. Unset or empty = none, so login
 // buttons only appear once a provider has really been configured in Supabase.
@@ -38,7 +37,7 @@ export default {
         },
       });
     }
-    const m = url.pathname.match(/^\/api\/(thingiverse|printables)(?:\/(.*))?$/);
+    const m = url.pathname.match(/^\/api\/(thingiverse)(?:\/(.*))?$/);
     if (m) {
       return API[m[1]]({
         request, env,

@@ -1,6 +1,5 @@
 # Small local server for Sprocket Studio (no Node/Python needed).
 #   - serves the app's static files
-#   - /api/printables/*   searches Printables (public API, no account needed)
 #   - /api/thingiverse/*  proxies the Thingiverse API, adding your app token on the
 #     server side so it never reaches the browser
 #
@@ -144,49 +143,6 @@ function Handle-Thingiverse($ctx, [string]$sub) {
   }
 }
 
-# ---- Printables: public GraphQL API, no account needed. Only these fixed queries
-# are sent (no passthrough); user text goes in GraphQL variables.
-$printablesApi = if ($env:PRINTABLES_API) { $env:PRINTABLES_API } else { 'https://api.printables.com/graphql/' }
-$printablesFiles = if ($env:PRINTABLES_API) { ([Uri]$env:PRINTABLES_API).Authority } else { 'files.printables.com' }
-$PQ_SEARCH = 'query S($q: String!, $limit: Int, $offset: Int) { searchPrints2(query: $q, limit: $limit, offset: $offset) { totalCount items { id name slug likesCount image { filePath } user { publicUsername } license { name } } } }'
-$PQ_MODEL = 'query M($id: ID!) { print(id: $id) { id name slug image { filePath } user { publicUsername } license { name } stls { id name fileSize } } }'
-$PQ_LINK = 'mutation D($id: ID!, $printId: ID!) { getDownloadLink(id: $id, printId: $printId, fileType: stl, source: model_detail) { ok output { link } } }'
-
-function Invoke-Graphql([string]$query, [hashtable]$vars) {
-  $body = ConvertTo-Json @{ query = $query; variables = $vars } -Compress -Depth 5
-  return Invoke-Http $printablesApi $null $body 8MB
-}
-
-function Handle-Printables($ctx, [string]$sub) {
-  $req = $ctx.Request; $res = $ctx.Response
-  if ($req.HttpMethod -ne 'GET') { SendJson $res 405 @{ error = 'Method not allowed' }; return }
-  $up = $null
-  if ($sub -eq 'search') {
-    $q = ([string]((Get-Query $req)['q'])).Trim(); if ($q.Length -gt 100) { $q = $q.Substring(0, 100) }
-    $page = [string]((Get-Query $req)['page']); if ($page -notmatch '^\d{1,3}$') { $page = '1' }
-    if (-not $q) { SendJson $res 400 @{ error = 'Type something to search for.' }; return }
-    $up = Invoke-Graphql $PQ_SEARCH @{ q = $q; limit = 24; offset = 24 * ([int]$page - 1) }
-  }
-  elseif ($sub -match '^model/(\d{1,12})$') { $up = Invoke-Graphql $PQ_MODEL @{ id = $Matches[1] } }
-  elseif ($sub -match '^file/(\d{1,12})/(\d{1,12})$') {
-    $mid = $Matches[1]; $fid = $Matches[2]
-    $l = Invoke-Graphql $PQ_LINK @{ id = $fid; printId = $mid }
-    if ($l.status -ne 200) { SendJson $res 502 @{ error = "Printables returned HTTP $($l.status)." }; return }
-    try { $link = [string](ConvertFrom-Json ([Text.Encoding]::UTF8.GetString($l.bytes))).data.getDownloadLink.output.link } catch { $link = '' }
-    if (-not $link) { SendJson $res 502 @{ error = "Printables didn't give a download link for that file." }; return }
-    $u = [Uri]$link
-    # only follow links to Printables' own file host
-    if ($u.Authority -ne $printablesFiles -or ($u.Scheme -ne 'https' -and -not $env:PRINTABLES_API)) { SendJson $res 502 @{ error = 'Unexpected download location.' }; return }
-    $f = Invoke-Http $link $null $null $maxDownload
-    if ($f.status -ne 200) { SendJson $res $f.status @{ error = "Download failed (HTTP $($f.status))." }; return }
-    if ($f.name) { $res.Headers.Add('X-File-Name', [Uri]::EscapeDataString($f.name)) }
-    Send $res 200 $f.bytes 'application/octet-stream'; return
-  }
-  else { SendJson $res 404 @{ error = 'Unknown endpoint' }; return }
-  if ($up.status -ne 200) { SendJson $res 502 @{ error = "Printables returned HTTP $($up.status)." }; return }
-  Send $res 200 $up.bytes 'application/json; charset=utf-8'
-}
-
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Start()
@@ -201,7 +157,6 @@ try {
     try {
       $path = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath).TrimStart('/')
       if ($path.StartsWith('api/thingiverse/')) { Handle-Thingiverse $ctx $path.Substring(16); continue }
-      if ($path.StartsWith('api/printables/')) { Handle-Printables $ctx $path.Substring(15); continue }
       if ($path -eq '') { $path = 'index.html' }
       $full = [IO.Path]::GetFullPath((Join-Path $root $path))
       # never serve dotfiles (the token lives in .thingiverse-token) or anything outside the app folder

@@ -1,6 +1,6 @@
-// "Find parts online" UI test (Printables, Thingiverse, MakerWorld). Needs the mock APIs:
+// "Find parts online" UI test (Thingiverse search; Printables + MakerWorld open in a new tab). Needs the mock API:
 //   tests/mock-apis.ps1 -Port 5174
-//   THINGIVERSE_API=http://localhost:5174 PRINTABLES_API=http://localhost:5174/graphql/ THINGIVERSE_TOKEN_FILE=<tmp> serve.ps1 -Port 5175
+//   THINGIVERSE_API=http://localhost:5174 THINGIVERSE_TOKEN_FILE=<tmp> serve.ps1 -Port 5175
 // then open http://localhost:5175/tests/online.html (wipes localStorage).
 globalThis.__SPROCKET_MEMORY_ASSETS = true; // see js/data/assets.js
 const results = [], errors = [];
@@ -37,46 +37,28 @@ await step('Thingiverse client: not connected, search refuses', async () => {
   if (code !== 'not_configured') throw new Error(`code ${code}`);
 });
 
-await step('Printables client: search, model files, off-site link refused', async () => {
-  const PR = await import('../js/data/printables.js');
-  const r = await PR.search('gear "quoted"', 1);
-  if (r.hits[0]?.name !== 'Robot arm gear quoted' || r.hits[0].author !== 'printer_pat') throw new Error(JSON.stringify(r.hits[0]));
-  if (!r.hits[0].url.endsWith('/model/501-robot-arm')) throw new Error(r.hits[0].url);
-  const t = await PR.thing('501');
-  if (t.files.filter((f) => f.printable).length !== 1) throw new Error('file filter');
-  let err = ''; try { await PR.downloadFile('666', '7001'); } catch (e) { err = e.message; }
-  if (!/Unexpected download location/.test(err)) throw new Error(`off-site link not refused: ${err}`);
-  return r.hits.map((x) => x.name).join(', ');
-});
-
-await step('open editor, Print tab, "Find parts online" opens on Printables', async () => {
+await step('open editor, Print tab, "Find parts online" opens on Thingiverse', async () => {
   await auth.signUp({ name: 'Tess', email: 'tess@example.com', password: 'password123' });
   const row = await P.createProject({ title: 'Online test', content: { version: '1.1', objects: [] } });
   location.hash = `#/project/${row.id}`;
   await until(() => $('.ed canvas'), 8000, 'editor');
   await click(await until(() => byText('.cat-tabs button', 'Print'), 3000, 'print tab'));
   await click(await until(() => $('.tv-open'), 3000, 'find button'));
-  await until(() => byText('.tv-sites button.on', 'Printables'), 3000, 'printables tab active');
-  await until(() => $('.tv-body input[placeholder^="Search Printables"]'), 3000, 'search box (no setup needed)');
+  await until(() => byText('.tv-sites button.on', 'Thingiverse'), 3000, 'thingiverse tab active');
 });
 
-await step('Printables: search -> model -> Add to robot, credit saved', async () => {
-  type($('.tv-body input[placeholder^="Search"]'), 'arm');
-  await until(() => $$('.tv-card').length === 2, 8000, 'cards');
-  await click($$('.tv-card')[0]);
-  await until(() => $$('.tv-file').length === 1, 8000, 'files (png filtered out)');
-  if (!byText('.tv-license', 'Noncommercial')) throw new Error('license');
-  await click(byText('.tv-file button', 'Add to robot'));
-  await until(() => !$('.modal-bg'), 15000, 'modal closed');
-  await until(() => byText('.olist > div', 'arm_link'), 5000, 'part added');
-  const credit = await until(() => $('.tv-credit'), 3000, 'credit');
-  if (!/Robot arm.*printer_pat.*Printables/.test(credit.textContent)) throw new Error(credit.textContent);
-  return credit.textContent;
+await step('Printables tab: opens Printables search in a new tab, explains the download', async () => {
+  await click(byText('.tv-sites button', 'Printables'));
+  await until(() => byText('.tv-note', 'Printables opens in a new tab'), 3000, 'printables note');
+  let opened = null; const orig = window.open; window.open = (u) => { opened = u; return null; };
+  type($('.tv-body input[placeholder^="Search Printables"]'), 'robot arm');
+  window.open = orig;
+  if (opened !== 'https://www.printables.com/search/models?q=robot%20arm') throw new Error(`opened ${opened}`);
+  await click(byText('.tv-sites button', 'Thingiverse'));
+  return opened;
 });
 
 await step('Thingiverse tab: connect screen, bad then good token, search', async () => {
-  await click($('.tv-open'));
-  await click(await until(() => byText('.tv-sites button', 'Thingiverse'), 3000, 'tv tab'));
   await until(() => byText('.tv-body', 'App Token'), 5000, 'connect screen');
   type($('.tv-body input'), 'not-the-right-token');
   await until(() => byText('.tv-body .error-text', 'rejected'), 8000, 'rejection');
@@ -96,7 +78,7 @@ await step('Thingiverse: Add to robot via redirecting download, credit says Thin
   if (!byText('.ed-right .tiny', '25 × 25 × 25 mm')) throw new Error('size');
   await sleep(1500);
   const objs = (await P.getProject((await P.listMine())[0].id)).content.objects.filter((o) => o.type === 'custom');
-  if (objs.length !== 2) throw new Error(`${objs.length} custom parts saved`);
+  if (objs.length !== 1) throw new Error(`${objs.length} custom parts saved`);
   return credit.textContent;
 });
 
@@ -116,7 +98,11 @@ await step('window remembers last site; MakerWorld tab explains + opens its sear
 await step('pasted links open the right site and model', async () => {
   const input = $('.ed-left input[placeholder^="Link"]');
   type(input, 'https://www.printables.com/model/501-robot-arm');
-  await until(() => byText('.tv-sites button.on', 'Printables') && byText('.tv-thing h3', 'Robot arm'), 8000, 'printables model');
+  const btn = await until(() => byText('.tv-sites button.on', 'Printables') && byText('.tv-body button', 'Open this model on Printables'), 8000, 'printables model button');
+  let opened = null; const orig = window.open; window.open = (u) => { opened = u; return null; };
+  await click(btn);
+  window.open = orig;
+  if (opened !== 'https://www.printables.com/model/501') throw new Error(`opened ${opened}`);
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   await until(() => !$('.modal-bg'), 3000, 'closed');
   type($('.ed-left input[placeholder^="Link"]'), 'https://www.thingiverse.com/thing:101');
