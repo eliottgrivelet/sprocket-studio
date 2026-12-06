@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf dist && mkdir -p dist
-cp -r index.html css js assets vendor dist/
+cp -r index.html robots.txt sitemap.xml css js assets vendor dist/
 rm -f dist/vendor/NOTICE.md && cp vendor/NOTICE.md dist/THIRD-PARTY-NOTICES.md
 
 # Runtime config: public values only (the anon key is designed to be public;

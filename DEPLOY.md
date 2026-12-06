@@ -140,3 +140,18 @@ Signed-in users can report a community or shared build (⚑ on a card, or ⋯ �
 3. **Email alerts (optional).** Run `supabase/report-email.sql`, then store a Resend *sending* key once:
    `select vault.create_secret('re_...', 'resend_api_key');`
    You'll get one email at hello@ the first time a build is reported (at most 30 an hour).
+
+## Backups
+
+The free Supabase plan has no restorable backups, so `.github/workflows/backup.yml` saves one every Monday
+(kept 90 days, downloadable only by you from the repo's **Actions** tab → *Database backup* → a run → *Artifacts*).
+
+1. Supabase → **Project Settings → Database → Connection string** → *Session pooler* (or *Transaction pooler*).
+   It looks like `postgresql://postgres.idlilrdggbwmfzaqworm:[YOUR-PASSWORD]@aws-0-us-west-2.pooler.supabase.com:5432/postgres`.
+   Put in your database password (reset it on the same page if you don't have it).
+2. GitHub → the repo → **Settings → Secrets and variables → Actions → New repository secret**:
+   name `SUPABASE_DB_URL`, value = that string.
+3. **Actions → Database backup → Run workflow** once to check it works.
+
+**Restoring** (into an empty project, after running `supabase/schema.sql` there):
+`pg_restore --data-only --no-owner --disable-triggers -d "<connection string>" sprocket-backup-YYYY-MM-DD.dump`
