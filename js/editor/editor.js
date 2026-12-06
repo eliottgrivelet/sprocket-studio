@@ -1,6 +1,7 @@
 // The workshop editor. Modes match the original: Build (CAD) / Wiring / Code / Simulate.
 
 import * as THREE from 'three';
+import { themeButton } from '../ui/theme.js';
 import { h, clear, toast, download, popupMenu } from '../ui/dom.js';
 import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale } from './catalog.js';
 import { getCached, preloadAssets, listAssets, deleteAsset, exportAssets } from '../data/assets.js';
@@ -90,7 +91,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     modes,
     readOnly ? h('span', { class: 'tiny' }, authorLine || '') : null,
     readOnly && onFork ? h('button', { class: 'btn sm primary', onclick: () => onFork() }, 'Build your own') : null,
-    readOnly ? null : undoBtn, readOnly ? null : redoBtn, moreBtn,
+    readOnly ? null : undoBtn, readOnly ? null : redoBtn, themeButton(h), moreBtn,
   );
   const left = h('div', { class: 'ed-left' });
   const right = h('div', { class: 'ed-right' });

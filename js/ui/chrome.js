@@ -1,4 +1,5 @@
 import { h } from './dom.js';
+import { themeButton } from './theme.js';
 import { auth, currentUser, isCloud } from '../data/db.js';
 import { navigate } from '../router.js';
 
@@ -9,6 +10,7 @@ export function nav(active) {
     h('a', { class: 'brand', href: u ? '#/dashboard' : '#/' }, h('img', { src: 'assets/favicon.svg', alt: '' }), 'Sprocket Studio'),
     h('div', { class: 'links' }, u ? link('/dashboard', 'My robots') : null, link('/community', 'Community'), link('/tutorials', 'Tutorials')),
     h('div', { class: 'spacer' }),
+    themeButton(h),
     u
       ? [h('a', { class: `btn sm ghost account-link ${active === '/account' ? 'on' : ''}`, href: '#/account', title: 'Account settings' }, `Hi, ${u.name.split(' ')[0]}`),
         h('button', { class: 'btn sm', onclick: async () => { await auth.signOut(); navigate('/'); } }, 'Sign out')]

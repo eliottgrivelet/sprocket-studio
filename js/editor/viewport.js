@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { buildObject, applyTransform } from './catalog.js';
 import { buildCsgMesh } from './csg.js';
+import { sceneColors } from '../ui/theme.js';
 
 export class Viewport {
   constructor(host, { onSelect, onTransformEnd, onTransforming }) {
@@ -24,8 +25,9 @@ export class Viewport {
     r.domElement.tabIndex = 0;
 
     const s = (this.scene = new THREE.Scene());
-    s.background = new THREE.Color('#0b1220');
-    s.fog = new THREE.Fog('#0b1220', 4, 14);
+    const sc = sceneColors();
+    s.background = new THREE.Color(sc.bg);
+    s.fog = new THREE.Fog(sc.bg, 4, 14);
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.005, 60);
     this.camera.position.set(0.45, 0.35, 0.55);
 
@@ -38,10 +40,10 @@ export class Viewport {
     sun.shadow.bias = -0.0004;
     s.add(sun, sun.target);
 
-    const ground = (this.ground = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: '#111a2e', roughness: 1 })));
+    const ground = (this.ground = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: sc.ground, roughness: 1 })));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; ground.name = 'ground';
     s.add(ground);
-    this.grid = new THREE.GridHelper(2, 40, '#2c3f66', '#1b2846');
+    this.grid = new THREE.GridHelper(2, 40, sc.grid1, sc.grid2);
     this.grid.position.y = 0.0004;
     s.add(this.grid);
     this.axes = new THREE.AxesHelper(0.15); this.axes.position.y = 0.001; this.axes.visible = false;
@@ -63,6 +65,17 @@ export class Viewport {
     });
     this.gizmo.addEventListener('objectChange', () => { this.refreshSelectionBoxes(); this.onTransforming?.(this.gizmo.object); });
     s.add(this.gizmo.getHelper());
+
+    // follow the light/dark toggle
+    this.onTheme = () => {
+      const c = sceneColors();
+      s.background.set(c.bg); s.fog.color.set(c.bg); ground.material.color.set(c.ground);
+      const old = this.grid, grid = new THREE.GridHelper(2, 40, c.grid1, c.grid2);
+      grid.position.copy(old.position); grid.visible = old.visible;
+      s.remove(old); old.geometry.dispose(); old.material.dispose();
+      s.add(grid); this.grid = grid;
+    };
+    window.addEventListener('themechange', this.onTheme);
 
     this.wireGroup = new THREE.Group();
     s.add(this.wireGroup);
@@ -199,6 +212,7 @@ export class Viewport {
   }
 
   dispose() {
+    window.removeEventListener('themechange', this.onTheme);
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.gizmo.dispose();

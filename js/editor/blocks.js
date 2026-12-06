@@ -4,6 +4,7 @@
 
 import { CATALOG } from './catalog.js';
 import { boardOf } from './electronics.js';
+import { getTheme } from '../ui/theme.js';
 
 const BASE = new URL('../../vendor/blockly/', import.meta.url).href; // Blockly 11.2.1, vendored
 let loading = null;
@@ -436,17 +437,24 @@ export const STARTER = {
 export async function mountBlocks(host, { content, onChange, readOnly = false }) {
   const B = await loadBlockly();
   ctx.content = content;
-  const theme = B.Theme.defineTheme('sprocket-dark', {
-    base: B.Themes.Classic,
-    componentStyles: {
-      workspaceBackgroundColour: '#0b1220', toolboxBackgroundColour: '#111a2e', toolboxForegroundColour: '#e6edf7',
-      flyoutBackgroundColour: '#152038', flyoutForegroundColour: '#cbd5e1', flyoutOpacity: 0.96,
-      scrollbarColour: '#34497a', insertionMarkerColour: '#ffffff', insertionMarkerOpacity: 0.3,
-    },
-    fontStyle: { family: 'Inter, sans-serif', size: 11 },
-  });
-  const ws = B.inject(host, { toolbox: TOOLBOX, theme, renderer: 'zelos', trashcan: !readOnly, readOnly, media: BASE + 'media/', zoom: { controls: true, wheel: true, startScale: 0.75 },
-    grid: { spacing: 24, length: 2, colour: '#1b2846', snap: true }, move: { scrollbars: true, drag: true, wheel: false } });
+  // Workspace colours come from the page theme (css/app.css) and follow the toggle.
+  const makeTheme = () => {
+    const cs = getComputedStyle(document.documentElement);
+    const v = (n) => cs.getPropertyValue(n).trim();
+    return B.Theme.defineTheme(`sprocket-${getTheme()}`, {
+      base: B.Themes.Classic,
+      componentStyles: {
+        workspaceBackgroundColour: v('--bg'), toolboxBackgroundColour: v('--bg-2'), toolboxForegroundColour: v('--text'),
+        flyoutBackgroundColour: v('--panel'), flyoutForegroundColour: v('--text-2'), flyoutOpacity: 0.96,
+        scrollbarColour: v('--line-2'), insertionMarkerColour: v('--text'), insertionMarkerOpacity: 0.3,
+      },
+      fontStyle: { family: 'Inter, sans-serif', size: 11 },
+    });
+  };
+  const ws = B.inject(host, { toolbox: TOOLBOX, theme: makeTheme(), renderer: 'zelos', trashcan: !readOnly, readOnly, media: BASE + 'media/', zoom: { controls: true, wheel: true, startScale: 0.75 },
+    grid: { spacing: 24, length: 2, colour: '#8a7a6a55', snap: true }, move: { scrollbars: true, drag: true, wheel: false } });
+  const onTheme = () => ws.setTheme(makeTheme());
+  window.addEventListener('themechange', onTheme);
   const gen = makeGenerator(B);
   try { B.serialization.workspaces.load(content.electronics?.blocks || STARTER, ws); }
   catch (e) { console.warn('blocks load failed', e); B.serialization.workspaces.load(STARTER, ws); }
@@ -464,6 +472,6 @@ export async function mountBlocks(host, { content, onChange, readOnly = false })
   ro.observe(host);
   return {
     refresh(c) { ctx.content = c; emit(); },
-    dispose() { ro.disconnect(); ws.removeChangeListener(listener); ws.dispose(); },
+    dispose() { ro.disconnect(); window.removeEventListener('themechange', onTheme); ws.removeChangeListener(listener); ws.dispose(); },
   };
 }

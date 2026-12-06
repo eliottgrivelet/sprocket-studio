@@ -87,7 +87,7 @@ export function signup({ app, query }) {
   const name = h('input', { class: 'input', autocomplete: 'name', required: true, maxLength: 80 });
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'email', required: true });
   const pw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true, minLength: 8 });
-  const agree = h('label', { class: 'check' }, h('input', { type: 'checkbox', required: true, name: 'agree' }),
+  const agree = h('label', { class: 'agree' }, h('input', { type: 'checkbox', required: true, name: 'agree' }),
     h('span', null, "I'm 13 or older and agree to the ", h('a', { href: '#/terms', target: '_blank' }, 'Terms'), ' and ', h('a', { href: '#/privacy', target: '_blank' }, 'Privacy policy'), '.'));
   const card = h('div', { style: { display: 'contents' } });
   card.append(

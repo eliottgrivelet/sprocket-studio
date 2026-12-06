@@ -4,6 +4,7 @@ import { nav, footer } from '../ui/chrome.js';
 import { currentUser } from '../data/db.js';
 import { buildObject } from '../editor/catalog.js';
 import { EXAMPLES } from '../data/seed.js';
+import { sceneColors } from '../ui/theme.js';
 
 export default function landing({ app }) {
   const u = currentUser();
@@ -51,7 +52,7 @@ function turntable(host) {
   const robot = new THREE.Group();
   for (const o of EXAMPLES.battleBot().content.objects) robot.add(buildObject(o));
   scene.add(robot);
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.004, 64), new THREE.MeshStandardMaterial({ color: '#14b8a6', transparent: true, opacity: 0.18 }));
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.004, 64), new THREE.MeshStandardMaterial({ color: sceneColors().accent, transparent: true, opacity: 0.22 }));
   disc.position.y = -0.002; scene.add(disc);
   let raf;
   const resize = () => { const w = host.clientWidth, hh = host.clientHeight; renderer.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); };

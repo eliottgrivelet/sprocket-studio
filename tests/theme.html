@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>theme</title>
+<!-- Screenshot helper (local mode): tests/theme.html?t=light&route=/community sets the saved
+     theme, then opens the route. route=/editor signs in a demo account and opens a robot. -->
+<script type="importmap">
+  {
+    "imports": {
+      "three": "../vendor/three/build/three.module.js",
+      "three/addons/": "../vendor/three/addons/",
+      "rapier": "../vendor/rapier/rapier.es.js",
+      "three-bvh-csg": "../vendor/three-bvh-csg/index.module.js",
+      "three-mesh-bvh": "../vendor/three-mesh-bvh/index.module.js"
+    }
+  }
+  </script>
+<script type="module">
+  const q = new URLSearchParams(location.search);
+  localStorage.setItem('sprocket.theme', q.get('t') === 'light' ? 'light' : 'dark');
+  let route = q.get('route') || '/';
+  if (route === '/editor') {
+    const { auth, currentUser } = await import('../js/data/db.js');
+    if (!currentUser()) await auth.signUp({ name: 'Demo', email: `demo${Date.now()}@example.com`, password: 'password123' });
+    const P = await import('../js/data/projects.js');
+    const { EXAMPLES } = await import('../js/data/seed.js');
+    const ex = EXAMPLES.battleBot();
+    const row = await P.createProject({ title: ex.title, content: ex.content });
+    route = `/project/${row.id}`;
+  }
+  location.replace('/#' + route);
+</script>
