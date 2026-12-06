@@ -1,7 +1,7 @@
 // /privacy and /terms.
 //
-// TEMPLATES: fill in the [BRACKETED] values in LEGAL below (or via js/config.js
-// `legal`), and have a lawyer review both pages before launch. They describe what
+// Operator details are in LEGAL below (js/config.js `legal` can override them).
+// Not legal advice: have a lawyer review both pages. They describe what
 // the app actually does; if you add analytics, ads, payments or new third parties,
 // update them.
 
@@ -10,10 +10,10 @@ import { nav, footer } from '../ui/chrome.js';
 import { CONFIG } from '../config.js';
 
 const LEGAL = {
-  operator: '[OPERATOR NAME]', // person or company running the site
-  contact: '[CONTACT EMAIL]',
-  country: '[COUNTRY]', // whose law governs the terms
-  updated: '[DATE]',
+  operator: 'Sprocket Studio', // person or company running the site
+  contact: 'hello@sprocket-studio.com',
+  country: 'Canada', // whose law governs the terms
+  updated: 'December 6, 2026',
   minAge: 13,
   ...(CONFIG.legal || {}),
 };
@@ -55,12 +55,13 @@ export function privacy({ app }) {
         [h('b', null, 'Supabase'), ' (database, sign-in, file storage).'],
         [h('b', null, 'Cloudflare'), ' (hosting and network).'],
         [h('b', null, 'Google / GitHub'), ', only if you choose to sign in with them.'],
-        [h('b', null, 'Thingiverse and Printables'), ': when you search them from the Print tab, your search words go through our server to them. They don\'t receive your account details.'],
+        [h('b', null, 'Resend'), ' (sends account emails such as sign-up confirmations and password resets).'],
+        [h('b', null, 'Thingiverse'), ': when you search it from the Print tab, your search words go through our server to it. It doesn\'t receive your account details. The Printables and MakerWorld buttons simply open those sites in a new tab, where their own privacy policies apply.'],
       )),
     sec('How long we keep it',
-      p('Your account and robots are kept until you delete them. Deleting your account removes your account details, robots, likes, share links and uploaded files from our systems (backups expire within [BACKUP RETENTION, e.g. 30 days]). Copies other people made of your public robots are theirs and are not deleted.')),
+      p('Your account and robots are kept until you delete them. Deleting your account removes your account details, robots, likes, share links and uploaded files from our systems (backups expire within 30 days). Copies other people made of your public robots are theirs and are not deleted.')),
     sec('Your rights',
-      p('You can see and change your details on the ', h('a', { href: '#/account' }, 'Account'), ' page, download all your data, and delete your account. Depending on where you live (for example under the GDPR or UK GDPR, or US state laws such as the CCPA) you may also have rights to access, correct, restrict or object to processing, and to complain to your data protection authority. Contact ', mail(), ' and we\'ll respond within 30 days.'),
+      p('You can see and change your details on the ', h('a', { href: '#/account' }, 'Account'), ' page, download all your data, and delete your account. Depending on where you live (for example under Canada\'s PIPEDA, the GDPR or UK GDPR, or US state laws such as the CCPA) you may also have rights to access, correct, restrict or object to processing, and to complain to your data protection authority. Contact ', mail(), ' and we\'ll respond within 30 days.'),
       p('Our legal bases (GDPR): performing our contract with you (running your account and the service), and our legitimate interests (security, preventing abuse, improving the service).')),
     sec('Children',
       p(`${SITE} is for people aged ${LEGAL.minAge} and over (16 in countries that require it, unless a parent or guardian consents). We don't knowingly collect data from younger children; if you believe a child has signed up, contact us and we'll delete the account.`)),
@@ -92,9 +93,9 @@ export function terms({ app }) {
       p(`${SITE} is a learning and design tool. Its physics, electronics and code simulation are approximations. Don't rely on them for real-world safety: check real circuits, robots and weapons-style mechanisms with proper care, supervision and safety equipment.`)),
     sec('The service',
       p('The service is provided "as is", without warranties. We may change, pause or end features. We\'ll try to give notice before shutting down so you can download your data from the Account page.'),
-      p('To the extent the law allows, we aren\'t liable for indirect losses or lost data, and our total liability is limited to [LIABILITY CAP, e.g. the amount you paid us in the last 12 months, or 50 USD/EUR if nothing]. Nothing here limits rights you have as a consumer that can\'t be waived.')),
+      p('To the extent the law allows, we aren\'t liable for indirect losses or lost data, and our total liability is limited to 50 Canadian dollars or the amount you paid us in the last 12 months, whichever is more. Nothing here limits rights you have as a consumer that can\'t be waived.')),
     sec('Third-party services',
-      p('Searching Thingiverse or Printables, or signing in with Google or GitHub, uses those services; their own terms apply to them.')),
+      p('Searching Thingiverse, opening Printables or MakerWorld, or signing in with Google or GitHub uses those services; their own terms apply to them.')),
     sec('Ending',
       p('You can delete your account at any time on the ', h('a', { href: '#/account' }, 'Account'), ' page. We may end these terms for accounts that seriously or repeatedly break them.')),
     sec('Law and changes',
