@@ -1,0 +1,19 @@
+// Cloudflare Workers deploy config (`npx wrangler deploy`, which Workers Builds runs).
+// "name" must match the Worker's name in the Cloudflare dashboard.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sprocket-studio",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  // wrangler runs this before every deploy: builds the static site into dist/
+  "build": { "command": "bash build.sh" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/js/config.js"]
+  },
+  // Keep the variables and secrets set in the dashboard (SUPABASE_URL,
+  // SUPABASE_ANON_KEY, AUTH_PROVIDERS, THINGIVERSE_TOKEN) when deploying.
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

@@ -51,30 +51,36 @@ git remote add origin https://github.com/<you>/sprocket-studio.git && git push -
 8. **Authentication → Attack Protection**: turn on leaked-password protection and
    CAPTCHA if you get bot sign-ups.
 
-## 3. Cloudflare Pages (the website)
+## 3. Cloudflare (the website)
 
-1. <https://dash.cloudflare.com> → **Workers & Pages → Create → Pages → Connect to
-   Git**, then choose the repo.
-2. Build settings:
-   - Framework preset: **None**
-   - Build command: `bash build.sh`
-   - Build output directory: `dist`
-3. **Environment variables** (Production, and Preview if you use it):
+The repo deploys as a **Cloudflare Worker with static assets** (`wrangler.jsonc`):
+`npx wrangler deploy` runs `build.sh`, uploads `dist/`, and `worker/index.js` serves
+the search API and `/js/config.js`.
+
+1. <https://dash.cloudflare.com> → **Workers & Pages → Create → Import a repository**,
+   then choose the repo. Keep the defaults: build command empty, deploy command
+   `npx wrangler deploy`. The Worker name must be `sprocket-studio` (or change `name`
+   in `wrangler.jsonc` to match).
+2. In the Worker's **Settings → Variables and secrets**, add:
 
    | Name | Value |
    |---|---|
    | `SUPABASE_URL` | Project URL from step 2.3 |
-   | `SUPABASE_ANON_KEY` | anon public key from step 2.3 |
-   | `AUTH_PROVIDERS` | `google,github` (or just one, or empty for email only) |
-   | `THINGIVERSE_TOKEN` | *(optional, mark as Secret)* a Thingiverse App Token, to turn on Thingiverse search |
+   | `SUPABASE_ANON_KEY` | publishable / anon key from step 2.3 |
+   | `AUTH_PROVIDERS` | `google,github` once those are set up (empty or missing = email only) |
+   | `THINGIVERSE_TOKEN` | *(optional, type **Secret**)* a Thingiverse App Token, to turn on Thingiverse search |
 
-4. Deploy. Your site is at `https://<project>.pages.dev`. Put that address into the
-   Supabase URL settings (step 2.4) if you haven't yet.
-5. Custom domain (optional): **Custom domains → Set up a domain**, then update the
-   Supabase Site URL, Redirect URLs and OAuth consent screens to the new domain.
-6. Rate limiting: the search proxy has a basic per-visitor limit built in. On a custom
+   These are read when a page loads, so changing one takes effect without a rebuild.
+3. Your site is at `https://sprocket-studio.<your-subdomain>.workers.dev`. Put that
+   address into the Supabase URL settings (step 2.4).
+4. Custom domain (optional): Worker → **Settings → Domains & Routes → Add → Custom
+   domain**, then update the Supabase Site URL, Redirect URLs and OAuth consent screens.
+5. Rate limiting: the search proxy has a basic per-visitor limit built in. On a custom
    domain you can add a stronger one under **Security → WAF → Rate limiting rules**
    (for example, 60 requests per minute to `/api/*`).
+
+*Cloudflare Pages also works* (build command `bash build.sh`, output `dist`, and the
+same variables as **build** variables); `functions/` is picked up automatically there.
 
 Thingiverse token: sign in at <https://www.thingiverse.com/apps/create>, create a
 *Web App*, and copy its **App Token**. It stays a server-side secret; visitors can't

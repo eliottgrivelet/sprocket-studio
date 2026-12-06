@@ -141,6 +141,36 @@ await test('printables: download only from files.printables.com', async () => {
   return 'evil.example refused';
 });
 
+await test('worker: /js/config.js comes from runtime variables (URL cleaned, providers filtered)', async () => {
+  const { default: worker } = await import('../worker/index.js');
+  const env = { SUPABASE_URL: 'https://abc.supabase.co/rest/v1/', SUPABASE_ANON_KEY: 'sb_publishable_x', AUTH_PROVIDERS: 'GitHub, facebook, github', ASSETS: { fetch: async () => new Response('static') } };
+  const r = await worker.fetch(new Request('https://site.example/js/config.js'), env, { waitUntil() {} });
+  const src = await r.text();
+  const cfg = (await import(`data:text/javascript,${encodeURIComponent(src)}`)).CONFIG;
+  assert(r.headers.get('Content-Type').startsWith('text/javascript'), r.headers.get('Content-Type'));
+  assert(cfg.supabaseUrl === 'https://abc.supabase.co' && cfg.supabaseAnonKey === 'sb_publishable_x', JSON.stringify(cfg));
+  assert(JSON.stringify(cfg.authProviders) === '["github"]', JSON.stringify(cfg.authProviders));
+  const none = (await import(`data:text/javascript,${encodeURIComponent(await (await worker.fetch(new Request('https://site.example/js/config.js'), { ASSETS: env.ASSETS }, {})).text())}`)).CONFIG;
+  assert(none.authProviders.length === 0 && none.supabaseUrl === '', 'unset vars -> local mode, no providers');
+  return src.length + ' bytes';
+});
+
+await test('worker: routes /api/* to the handlers, everything else to static assets', async () => {
+  reset();
+  const { default: worker } = await import('../worker/index.js');
+  const pending = [];
+  const env = { THINGIVERSE_TOKEN: 'tok', ASSETS: { fetch: async (req) => new Response(`static:${new URL(req.url).pathname}`) } };
+  const c = { waitUntil: (p) => pending.push(p) };
+  const st = await (await worker.fetch(new Request('https://site.example/api/thingiverse/status', { headers: { 'CF-Connecting-IP': '9.9.9.9' } }), env, c)).json();
+  const page = await (await worker.fetch(new Request('https://site.example/index.html'), env, c)).text();
+  const miss = await worker.fetch(new Request('https://site.example/api/printables/nope'), env, c);
+  await Promise.all(pending);
+  assert(st.configured === true && st.canConfigure === false, JSON.stringify(st));
+  assert(page === 'static:/index.html', page);
+  assert(miss.status === 404, `printables unknown path -> ${miss.status}`);
+  return 'status ok, assets ok, unknown api 404';
+});
+
 globalThis.fetch = realFetch;
 const pass = results.filter(Boolean).length;
 document.title = `F ${pass}/${results.length}`;
