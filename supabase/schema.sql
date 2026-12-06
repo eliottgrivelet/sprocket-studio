@@ -16,7 +16,7 @@ alter table public.profiles enable row level security;
 drop policy if exists "profiles are readable" on public.profiles;
 create policy "profiles are readable" on public.profiles for select using (true);
 drop policy if exists "update own profile" on public.profiles;
-create policy "update own profile" on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
+create policy "update own profile" on public.profiles for update using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
 
 -- New user -> profile row, named from sign-up form or the OAuth provider.
 create or replace function public.handle_new_user() returns trigger
@@ -57,13 +57,13 @@ create index if not exists projects_public_idx on public.projects (likes_count d
 alter table public.projects enable row level security;
 
 drop policy if exists "read own or public projects" on public.projects;
-create policy "read own or public projects" on public.projects for select using (is_public or auth.uid() = user_id);
+create policy "read own or public projects" on public.projects for select using (is_public or (select auth.uid()) = user_id);
 drop policy if exists "insert own projects" on public.projects;
-create policy "insert own projects" on public.projects for insert with check (auth.uid() = user_id);
+create policy "insert own projects" on public.projects for insert with check ((select auth.uid()) = user_id);
 drop policy if exists "update own projects" on public.projects;
-create policy "update own projects" on public.projects for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "update own projects" on public.projects for update using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 drop policy if exists "delete own projects" on public.projects;
-create policy "delete own projects" on public.projects for delete using (auth.uid() = user_id);
+create policy "delete own projects" on public.projects for delete using ((select auth.uid()) = user_id);
 
 -- Server-maintained columns: clients can't fake likes, authorship or timestamps.
 create or replace function public.projects_before_write() returns trigger
@@ -112,12 +112,12 @@ create table if not exists public.project_likes (
 );
 alter table public.project_likes enable row level security;
 drop policy if exists "read own likes" on public.project_likes;
-create policy "read own likes" on public.project_likes for select using (auth.uid() = user_id);
+create policy "read own likes" on public.project_likes for select using ((select auth.uid()) = user_id);
 drop policy if exists "like public projects" on public.project_likes;
 create policy "like public projects" on public.project_likes for insert
-  with check (auth.uid() = user_id and exists (select 1 from public.projects p where p.id = project_id and p.is_public));
+  with check ((select auth.uid()) = user_id and exists (select 1 from public.projects p where p.id = project_id and p.is_public));
 drop policy if exists "unlike" on public.project_likes;
-create policy "unlike" on public.project_likes for delete using (auth.uid() = user_id);
+create policy "unlike" on public.project_likes for delete using ((select auth.uid()) = user_id);
 
 create or replace function public.recount_likes() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -140,8 +140,8 @@ create table if not exists public.project_shares (
 alter table public.project_shares enable row level security;
 drop policy if exists "owner manages shares" on public.project_shares;
 create policy "owner manages shares" on public.project_shares for all
-  using (exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()))
-  with check (exists (select 1 from public.projects p where p.id = project_id and p.user_id = auth.uid()));
+  using (exists (select 1 from public.projects p where p.id = project_id and p.user_id = (select auth.uid())))
+  with check (exists (select 1 from public.projects p where p.id = project_id and p.user_id = (select auth.uid())));
 
 -- Anyone holding a share token can read that one project (even if private).
 create or replace function public.get_shared_project(p_token text) returns setof public.projects
@@ -187,7 +187,7 @@ create policy "upload own meshes" on storage.objects for insert to authenticated
   with check (bucket_id = 'meshes' and name ~ '^mesh_[0-9a-f-]{13,36}\.bin$');
 drop policy if exists "delete own meshes" on storage.objects;
 create policy "delete own meshes" on storage.objects for delete to authenticated
-  using (bucket_id = 'meshes' and owner_id = auth.uid()::text);
+  using (bucket_id = 'meshes' and owner_id = (select auth.uid())::text);
 -- Postgres only lets you delete rows you can see, so meshes need a read policy too
 -- (they're public anyway: anyone can download them by URL).
 drop policy if exists "read meshes" on storage.objects;
@@ -212,3 +212,21 @@ begin
 end $$;
 revoke all on function public.delete_my_account() from public;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- ---------------------------------------------------------------- function access
+-- Supabase grants new functions straight to anon and authenticated, so "revoke from
+-- public" above isn't enough. Trigger functions: nobody calls them directly.
+-- Account functions: signed-in users only. get_shared_project stays open to visitors
+-- (share links work without an account).
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.profiles_after_update() from public, anon, authenticated;
+revoke all on function public.projects_before_write() from public, anon, authenticated;
+revoke all on function public.recount_likes() from public, anon, authenticated;
+revoke all on function public.fork_project(uuid, text) from anon;
+revoke all on function public.my_mesh_files() from anon;
+revoke all on function public.delete_my_account() from anon;
+
+-- ---------------------------------------------------------------- indexes for foreign keys
+create index if not exists project_likes_user_idx on public.project_likes (user_id);
+create index if not exists project_shares_project_idx on public.project_shares (project_id);
+create index if not exists projects_forked_from_idx on public.projects (forked_from);
