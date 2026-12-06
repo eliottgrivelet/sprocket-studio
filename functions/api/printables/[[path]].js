@@ -25,10 +25,10 @@ export async function onRequest(context) {
     if (sub === 'search') {
       const { term, page } = searchParams(context);
       if (!term) return json(400, { error: 'Type something to search for.' });
-      return (await limited(context, 'pr')) || cached(context, 600, async () => ok(await gql(Q_SEARCH, { q: term, limit: 24, offset: 24 * (page - 1) })));
+      return (await limited(context, 'pr')) || await cached(context, 600, async () => ok(await gql(Q_SEARCH, { q: term, limit: 24, offset: 24 * (page - 1) })));
     }
     if ((m = /^model\/(\d{1,12})$/.exec(sub))) {
-      return (await limited(context, 'pr')) || cached(context, 600, async () => ok(await gql(Q_MODEL, { id: m[1] })));
+      return (await limited(context, 'pr')) || await cached(context, 600, async () => ok(await gql(Q_MODEL, { id: m[1] })));
     }
     if ((m = /^file\/(\d{1,12})\/(\d{1,12})$/.exec(sub))) {
       const block = await limited(context, 'pr-file'); if (block) return block;

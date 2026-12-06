@@ -141,6 +141,16 @@ await test('printables: download only from files.printables.com', async () => {
   return 'evil.example refused';
 });
 
+await test('printables: upstream failure is a JSON 502, not a crash', async () => {
+  reset();
+  routes.push([/api\.printables\.com/, () => new Response('blocked', { status: 403 })]);
+  const r = await ctx(pr, 'search?q=gripper', { ip: '7.7.7.7' }).catch((e) => ({ status: 'threw', e }));
+  assert(r.status === 502, `got ${r.status} ${r.e?.message || ''}`);
+  const b = await r.json();
+  assert(/HTTP 403/.test(b.error), b.error);
+  return b.error;
+});
+
 await test('worker: /js/config.js comes from runtime variables (URL cleaned, providers filtered)', async () => {
   const { default: worker } = await import('../worker/index.js');
   const env = { SUPABASE_URL: 'https://abc.supabase.co/rest/v1/', SUPABASE_ANON_KEY: 'sb_publishable_x', AUTH_PROVIDERS: 'GitHub, facebook, github', ASSETS: { fetch: async () => new Response('static') } };
