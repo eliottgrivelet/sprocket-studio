@@ -75,8 +75,16 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     { label: 'Keyboard shortcuts', onClick: () => toast('W move · E rotate · F frame · Del delete · Ctrl+D duplicate · Ctrl+Z/Y undo/redo · Shift-click multi-select', 'info', 7000) },
   ]);
 
+  // narrow screens: the side panels are drawers opened from these buttons
+  const toggleDrawer = (side) => {
+    const other = side === 'left' ? 'right' : 'left';
+    main.classList.remove(`show-${other}`);
+    main.classList.toggle(`show-${side}`);
+  };
   const top = h('div', { class: 'ed-top' },
     h('button', { class: 'btn sm ghost', onclick: () => exit() }, '← ', readOnly ? 'Back' : 'Dashboard'),
+    h('button', { class: 'btn sm drawer-btn', title: 'Parts and tools', 'aria-label': 'Show parts panel', onclick: () => toggleDrawer('left') }, '☰'),
+    h('button', { class: 'btn sm drawer-btn', title: 'Properties', 'aria-label': 'Show properties panel', onclick: () => toggleDrawer('right') }, '⚙'),
     titleInput,
     statusEl,
     modes,
@@ -88,6 +96,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   const right = h('div', { class: 'ed-right' });
   const viewHost = h('div', { class: 'ed-view' });
   const main = h('div', { class: 'ed-main' }, left, viewHost, right);
+  viewHost.addEventListener('pointerdown', () => main.classList.remove('show-left', 'show-right'));
   const shell = h('div', { class: 'ed' }, top, main);
   root.append(shell);
 
