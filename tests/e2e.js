@@ -45,8 +45,10 @@ await step('landing renders + community seeded', async () => {
 });
 await step('signup -> empty dashboard', async () => {
   await go('/signup');
-  const inputs = await until(() => ($$('.auth-card input').length === 3 ? $$('.auth-card input') : null));
+  const inputs = await until(() => ($$('.auth-card input').length === 4 ? $$('.auth-card input') : null));
   [['Ada Builder'], ['ada@example.com'], ['password123']].forEach(([v], i) => { inputs[i].value = v; });
+  if ($('.auth-card form').checkValidity()) throw new Error('form submits without the age/terms box ticked');
+  inputs[3].checked = true;
   $('.auth-card form').requestSubmit();
   await until(() => byText('h2', 'Your workshop is empty'), 8000, 'empty dashboard');
 });
@@ -238,6 +240,33 @@ await step('password reset flow', async () => {
   await db.auth.resetPassword(tok, 'newpassword1');
   await db.auth.signOut();
   await db.auth.signIn({ email: 'ada@example.com', password: 'newpassword1' });
+});
+await step('privacy + terms pages render, linked from the footer', async () => {
+  await go('/privacy');
+  await until(() => byText('h1', 'Privacy policy'), 5000, 'privacy page');
+  const sections = $$('.legal h2').length;
+  if (!$$('.footer a').some((a) => a.getAttribute('href') === '#/terms')) throw new Error('no Terms link in footer');
+  await go('/terms');
+  await until(() => byText('h1', 'Terms of use'), 5000, 'terms page');
+  return `${sections} privacy sections, ${$$('.legal h2').length} terms sections`;
+});
+await step('account page: rename, then delete the account', async () => {
+  await go('/account');
+  const nameIn = await until(() => $('.panel-sec form .input'), 5000, 'account page');
+  nameIn.value = 'Ada B.';
+  $('.panel-sec form').requestSubmit();
+  await until(() => db.currentUser()?.name === 'Ada B.', 3000, 'renamed');
+  const before = (await P.listMine()).length;
+  const del = $('.danger-zone .btn.danger');
+  if (!del.disabled) throw new Error('delete enabled before typing DELETE');
+  const box = $('.danger-zone .input');
+  box.value = 'DELETE'; box.dispatchEvent(new Event('input'));
+  del.click();
+  await until(() => !db.currentUser() && location.hash === '#/', 5000, 'signed out + home');
+  let gone = false;
+  try { await db.auth.signIn({ email: 'ada@example.com', password: 'newpassword1' }); } catch { gone = true; }
+  if (!gone) throw new Error('account still exists');
+  return `deleted account with ${before} robots`;
 });
 await go('/dashboard');
 

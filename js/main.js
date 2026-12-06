@@ -27,6 +27,9 @@ route('/tutorials', () => import('./pages/tutorials.js'));
 route('/project/$id', () => import('./pages/editor-page.js'), { guard: requireAuth });
 route('/view/$id', () => import('./pages/editor-page.js').then((m) => ({ default: (ctx) => m.default({ ...ctx, readOnly: true }) })));
 route('/share/$token', () => import('./pages/share.js'));
+route('/account', () => import('./pages/account.js'), { guard: requireAuth });
+route('/privacy', () => import('./pages/legal.js').then((m) => ({ default: m.privacy })));
+route('/terms', () => import('./pages/legal.js').then((m) => ({ default: m.terms })));
 
 async function boot() {
   let next = null;

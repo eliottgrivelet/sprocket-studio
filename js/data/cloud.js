@@ -133,6 +133,18 @@ export const auth = {
   },
   get recovering() { return recovering; },
 
+  // Deletes the account and everything in it: mesh files first (Storage API, so the
+  // files really go), then the user (projects, likes, share links follow by cascade).
+  async deleteAccount() {
+    if (!user) throw new Error('You need to be signed in.');
+    const files = check(await sb.rpc('my_mesh_files')).map((r) => (typeof r === 'string' ? r : Object.values(r)[0]));
+    for (let i = 0; i < files.length; i += 100) check(await sb.storage.from('meshes').remove(files.slice(i, i + 100)));
+    check(await sb.rpc('delete_my_account'));
+    await sb.auth.signOut().catch(() => {});
+    await setUser(null);
+    return { files: files.length };
+  },
+
   async updateProfile({ name }) {
     if (!user) throw new Error('You need to be signed in.');
     name = String(name || '').trim().slice(0, 80);

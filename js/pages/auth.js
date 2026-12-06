@@ -87,6 +87,8 @@ export function signup({ app, query }) {
   const name = h('input', { class: 'input', autocomplete: 'name', required: true, maxLength: 80 });
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'email', required: true });
   const pw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true, minLength: 8 });
+  const agree = h('label', { class: 'check' }, h('input', { type: 'checkbox', required: true, name: 'agree' }),
+    h('span', null, "I'm 13 or older and agree to the ", h('a', { href: '#/terms', target: '_blank' }, 'Terms'), ' and ', h('a', { href: '#/privacy', target: '_blank' }, 'Privacy policy'), '.'));
   const card = h('div', { style: { display: 'contents' } });
   card.append(
     h('h1', null, 'Start building'),
@@ -102,9 +104,9 @@ export function signup({ app, query }) {
       }
       toast('Welcome to the workshop! 🛠');
       navigate(next, { replace: true });
-    }, [field('Your name', name), field('Email', email), field('Password (8+ characters)', pw)], 'Create account'),
+    }, [field('Your name', name), field('Email', email), field('Password (8+ characters)', pw), agree], 'Create account'),
     h('div', null, 'Already have an account? ', h('a', { href: '#/login' }, 'Log in')),
-    auth.cloud ? h('p', { class: 'tiny', style: { margin: 0 } }, 'By creating an account you agree to the ', h('a', { href: '#/terms' }, 'Terms'), ' and ', h('a', { href: '#/privacy' }, 'Privacy policy'), '.') : null,
+    auth.cloud ? h('p', { class: 'tiny', style: { margin: 0 } }, "Signing up with Google, GitHub or an email link means you're 13 or older and agree to the ", h('a', { href: '#/terms' }, 'Terms'), ' and ', h('a', { href: '#/privacy' }, 'Privacy policy'), '.') : null,
   );
   shell(app, card);
 }

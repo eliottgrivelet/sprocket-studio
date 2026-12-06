@@ -198,11 +198,27 @@ await test('sign-in page shows Google and GitHub; buttons start OAuth with the r
   return btns.join(', ');
 });
 
+await test("delete account: robots, likes, share links and mesh files go; others' copies stay", async () => {
+  await D.auth.signIn({ email: 'ada@x.io', password: 'newpass456' });
+  const adaId = D.currentUser().id;
+  const meshId = `mesh_${crypto.randomUUID()}`;
+  await A.putAsset({ id: meshId, name: 'm.stl', format: 'stl', unit: 'mm', positions: new Float32Array(9), index: null, triangles: 1, size: { x: 1, y: 1, z: 1 }, volume: 0, owner: adaId, created_at: new Date().toISOString() });
+  const r = await D.auth.deleteAccount();
+  const left = (await db.query(`select (select count(*) from projects where user_id = $1) p, (select count(*) from project_shares s join projects x on x.id = s.project_id where x.user_id = $1) s,
+    (select count(*) from auth.users where id = $1) u, (select count(*) from profiles where id = $1) pr, (select count(*) from storage.objects where owner_id = $1::text) o`, [adaId])).rows[0];
+  const forks = (await db.query('select count(*) n from projects where forked_from is null and title like $1', ['%(copy)'])).rows[0];
+  const signIn = await throws(() => D.auth.signIn({ email: 'ada@x.io', password: 'newpass456' }));
+  assert(!D.currentUser() && r.files >= 2 && !fake.state.storage.has(`meshes/${meshId}.bin`), JSON.stringify(r));
+  assert(+left.p === 0 && +left.s === 0 && +left.u === 0 && +left.pr === 0 && +left.o === 0, JSON.stringify(left));
+  assert(+forks.n === 2 && signIn, `Bo's copies should stay (source link cleared): ${forks.n}; sign-in: ${signIn}`);
+  return `${r.files} mesh files removed; Bo's 2 copies kept`;
+});
+
 await test('signed out: your data calls refuse politely', async () => {
   const e = await throws(() => P.listMine());
   const c = await P.listCommunity();
-  assert(e === 'You need to be signed in.' && c.length === 1, `${e} ${c.length}`);
-  return 'community still readable';
+  assert(e === 'You need to be signed in.' && c.length === 0, `${e} ${c.length}`);
+  return 'community readable (empty now Ada is gone)';
 });
 
 globalThis.fetch = realFetch;

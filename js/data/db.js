@@ -124,6 +124,21 @@ const localAuth = {
     commit(); emit();
   },
 
+  // Removes the account and its robots, likes and share links from this browser.
+  async deleteAccount() {
+    const id = state.session?.user_id;
+    if (!id) throw new Error('You need to be signed in.');
+    const mine = new Set(state.projects.filter((p) => p.user_id === id).map((p) => p.id));
+    state.projects = state.projects.filter((p) => !mine.has(p.id));
+    state.project_likes = state.project_likes.filter((l) => l.user_id !== id && !mine.has(l.project_id));
+    state.project_shares = state.project_shares.filter((s) => !mine.has(s.project_id));
+    for (const p of state.projects) p.likes_count = state.project_likes.filter((l) => l.project_id === p.id).length;
+    state.users = state.users.filter((u) => u.id !== id);
+    state.session = null;
+    commit(); emit();
+    return { files: 0 };
+  },
+
   updateProfile({ name }) {
     const u = state.users.find((x) => x.id === state.session?.user_id);
     if (!u) throw new Error('You need to be signed in.');

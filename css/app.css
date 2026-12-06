@@ -252,7 +252,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600;
   .nav { flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px; }
   .nav .links { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .nav .links a { white-space: nowrap; }
-  .nav .muted { display: none; }
+  .nav .account-link { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .brand { font-size: 16px; }
   .page { padding: 20px 14px 60px; }
   .hero { gap: 24px; padding: 24px 0; }
@@ -293,3 +293,15 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600;
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .linkish { background: none; border: 0; padding: 0; color: var(--teal); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .linkish:hover { text-decoration: underline; }
+
+/* ---------- account + legal pages ---------- */
+.page.narrow { max-width: 760px; }
+.panel-sec { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 16px 0; }
+.panel-sec h2 { margin: 0 0 6px; font-size: 18px; }
+.panel-sec .field { display: flex; flex-direction: column; gap: 6px; }
+.danger-zone { border-color: #7f1d1d; }
+.legal h2 { font-size: 19px; margin: 28px 0 8px; }
+.legal p, .legal li { color: var(--text-2); line-height: 1.6; }
+.legal ul { padding-left: 20px; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--text-2); line-height: 1.45; }
+.check input { margin-top: 3px; accent-color: var(--teal); }

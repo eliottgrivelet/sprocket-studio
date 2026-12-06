@@ -10,7 +10,7 @@ export function nav(active) {
     h('div', { class: 'links' }, u ? link('/dashboard', 'My robots') : null, link('/community', 'Community'), link('/tutorials', 'Tutorials')),
     h('div', { class: 'spacer' }),
     u
-      ? [h('span', { class: 'muted' }, `Hi, ${u.name.split(' ')[0]}`),
+      ? [h('a', { class: `btn sm ghost account-link ${active === '/account' ? 'on' : ''}`, href: '#/account', title: 'Account settings' }, `Hi, ${u.name.split(' ')[0]}`),
         h('button', { class: 'btn sm', onclick: async () => { await auth.signOut(); navigate('/'); } }, 'Sign out')]
       : [h('a', { class: 'btn sm ghost', href: '#/login' }, 'Log in'), h('a', { class: 'btn sm primary', href: '#/signup' }, 'Start free')],
   );
@@ -20,8 +20,8 @@ export function footer() {
   return h('footer', { class: 'footer' },
     h('span', null, '© ', new Date().getFullYear(), ' Sprocket Studio'),
     h('span', null, isCloud ? 'Build, code and simulate robots in your browser.' : 'Runs entirely in your browser. Your robots are saved on this device.'),
-    isCloud ? h('a', { href: '#/privacy' }, 'Privacy') : null,
-    isCloud ? h('a', { href: '#/terms' }, 'Terms') : null,
+    h('a', { href: '#/privacy' }, 'Privacy'),
+    h('a', { href: '#/terms' }, 'Terms'),
     h('a', { href: '#/tutorials' }, 'Tutorials'),
   );
 }

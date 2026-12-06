@@ -159,6 +159,13 @@ export function makeFakeSupabase({ db, as, url = 'https://fake.supabase.co' }) {
           state.storage.set(`${bucket}/${path}`, bytes);
           return ok({ path });
         },
+        async remove(paths) {
+          let rows;
+          try { rows = (await as(uid(), 'delete from storage.objects where bucket_id = $1 and name = any($2) returning name', [bucket, paths])).rows; }
+          catch (e) { return { data: null, error: pgErr(e) }; }
+          for (const r of rows) state.storage.delete(`${bucket}/${r.name}`);
+          return ok(rows);
+        },
       };
     },
   };

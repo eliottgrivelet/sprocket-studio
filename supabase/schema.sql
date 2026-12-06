@@ -77,7 +77,9 @@ begin
     new.published_at := case when new.is_public then now() end;
   else
     new.id := old.id; new.user_id := old.user_id; new.created_at := old.created_at;
-    new.likes_count := old.likes_count; new.forked_from := old.forked_from;
+    new.likes_count := old.likes_count;
+    -- the fork link can be cleared (its source was deleted) but never re-pointed
+    new.forked_from := case when new.forked_from is null then null else old.forked_from end;
     if new.is_public and not old.is_public then new.published_at := now();
     elsif not new.is_public then new.published_at := null;
     else new.published_at := old.published_at; end if;
@@ -190,3 +192,23 @@ create policy "delete own meshes" on storage.objects for delete to authenticated
 -- (they're public anyway: anyone can download them by URL).
 drop policy if exists "read meshes" on storage.objects;
 create policy "read meshes" on storage.objects for select using (bucket_id = 'meshes');
+
+-- ---------------------------------------------------------------- account deletion
+-- The app first removes the user's mesh files through the Storage API (so the files
+-- themselves are deleted, not just their rows), then calls delete_my_account(), which
+-- deletes the auth user; projects, likes, shares and the profile go with it (cascade).
+create or replace function public.my_mesh_files() returns setof text
+language sql stable security definer set search_path = public as $$
+  select name from storage.objects where bucket_id = 'meshes' and owner_id = auth.uid()::text;
+$$;
+revoke all on function public.my_mesh_files() from public;
+grant execute on function public.my_mesh_files() to authenticated;
+
+create or replace function public.delete_my_account() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'You need to be signed in.'; end if;
+  delete from auth.users where id = auth.uid();
+end $$;
+revoke all on function public.delete_my_account() from public;
+grant execute on function public.delete_my_account() to authenticated;
