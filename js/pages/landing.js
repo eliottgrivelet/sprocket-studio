@@ -70,7 +70,7 @@ export default function landing({ app }) {
 
 async function loadCommunity(section) {
   let rows = [];
-  try { rows = (await P.listCommunity()).slice(0, 3); } catch { return; }
+  try { rows = await P.listCommunity({ limit: 3 }); } catch { return; }
   if (!rows.length) return;
   section.querySelector('.bench').append(...rows.map((p) => h('article', { class: 'robot' },
     h('a', { class: 'print', href: `#/view/${p.id}`, 'aria-label': `View ${p.title}` },

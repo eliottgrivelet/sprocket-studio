@@ -21,10 +21,14 @@ export function nav(active) {
 }
 
 // Signed in: one button with the maker's first name; Account and Sign out live in its menu.
+// Names from Google/GitHub aren't trimmed, and may start with an emoji: never index blindly.
+export const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || 'maker';
+export const initialOf = (name) => ([...String(name || '').trim()][0] || 'm').toUpperCase();
+
 function accountMenu(u, active) {
-  const first = (u.name || 'maker').split(' ')[0];
+  const first = firstName(u.name);
   const b = h('button', { class: `btn sm ghost account-link ${active === '/account' ? 'on' : ''}`, type: 'button', 'aria-haspopup': 'menu', title: 'Account' },
-    h('span', { class: 'avatar', 'aria-hidden': 'true' }, first[0].toUpperCase()), h('span', { class: 'who' }, first), icon('down', { size: 14 }));
+    h('span', { class: 'avatar', 'aria-hidden': 'true' }, initialOf(first)), h('span', { class: 'who' }, first), icon('down', { size: 14 }));
   b.onclick = () => popupMenu(b, [
     { label: 'Account settings', onClick: () => navigate('/account') },
     { label: 'Sign out', onClick: async () => { await auth.signOut(); navigate('/'); } },

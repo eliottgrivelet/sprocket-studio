@@ -1164,6 +1164,20 @@ await test('webgl: closing a 3D view, or probing for WebGL, frees its context', 
   eq(made.map((c) => c.isContextLost()), made.map(() => true), 'probe contexts');
 });
 
+await test('home page asks for 3 community robots, not the whole list', async () => {
+  const src = await (await fetch('../js/pages/landing.js')).text();
+  if (!/listCommunity\(\{ limit: 3 \}\)/.test(src)) throw new Error('landing.js does not pass { limit: 3 }');
+  const local = await import('../js/data/projects-local.js');
+  const n = local.listCommunity().length;
+  if (n > 1) eq(local.listCommunity({ limit: 1 }).length, 1, 'local backend honours limit');
+});
+
+await test('account button: first name and initial from any name', async () => {
+  const { firstName, initialOf } = await import('../js/ui/chrome.js');
+  eq([firstName(' Ada Lovelace'), firstName(''), firstName(undefined), firstName('Bo')], ['Ada', 'maker', 'maker', 'Bo']);
+  eq([initialOf(' ada'), initialOf(''), initialOf('🤖 Robo'), initialOf('élodie')], ['A', 'M', '🤖', 'É']);
+});
+
 // ---------------------------------------------------------------- report
 const pass = results.filter((r) => r.ok).length;
 out.innerHTML = `${pass}/${results.length} passed\n\n` + results.map((r) => `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> ${r.name}${r.detail ? `  —  ${String(r.detail).replace(/</g, '&lt;')}` : ''}`).join('\n');
