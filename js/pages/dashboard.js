@@ -89,7 +89,10 @@ export default function dashboard({ app, tab = 'mine', query }) {
               h('button', { class: 'btn', onclick: newRobot }, 'Start a robot')))));
       return;
     }
-    content.append(h('div', { class: 'bench' }, ...rows.map(mineCard)));
+    // a dashed empty spot at the start of the bench, where the next robot goes
+    const newTile = q ? null : h('button', { class: 'new-tile', type: 'button', onclick: newRobot },
+      h('span', { class: 'new-frame' }, icon('plus', { size: 30 }), h('span', null, 'New robot')));
+    content.append(h('div', { class: 'bench' }, newTile, ...rows.map(mineCard)));
   }
 
   // The picture, as a print lying on the mat. Clicking it opens the robot.

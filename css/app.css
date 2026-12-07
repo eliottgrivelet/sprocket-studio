@@ -79,6 +79,52 @@
   --shadow: #18201c33;
   --scene-bg: #e6ece7; --scene-ground: #1d5a48; --scene-grid-1: #3e8a71; --scene-grid-2: #2f7a62;
 }
+
+/* Editor workspace colours (js/ui/workspace.js). Only set while the editor is open.
+   "light" and "green" reuse the site's light and dark tokens; these two are neutral greys. */
+:root[data-workspace="graphite"] {
+  --paper: #1c1e21;
+  --paper-2: #232629;
+  --raised: #26292d;
+  --hover: #2f3337;
+  --line: #383c41;
+  --line-2: #4a4f55;
+  --ink: #e9ebed;
+  --muted: #aeb4ba;
+  --muted-2: #98a0a7;
+  --mat: #33373c;
+  --mat-line: #43484e;
+  --mat-text: #e9ebed;
+  --sel-bg: #34383d;
+  --nav-bg: #1c1e21e6;
+  --float-bg: #26292de6;
+  --overlay: #0a0b0cb8;
+  --thumb-1: #3a3e43; --thumb-2: #2a2d31;
+  --scene-bg: #1c1e21; --scene-ground: #26292d; --scene-grid-1: #4a4f55; --scene-grid-2: #383c41;
+  --code-bg: #161819; --code-text: #e3e6e8; --code-gutter: #7d848b;
+}
+:root[data-workspace="black"] {
+  --paper: #0e0f10;
+  --paper-2: #151718;
+  --raised: #17191b;
+  --hover: #202326;
+  --line: #2a2d30;
+  --line-2: #3b3f43;
+  --ink: #eceeef;
+  --muted: #a9afb4;
+  --muted-2: #8f969c;
+  --mat: #25282b;
+  --mat-line: #33373b;
+  --mat-text: #eceeef;
+  --sel-bg: #26292d;
+  --nav-bg: #0e0f10e6;
+  --float-bg: #17191be6;
+  --overlay: #000000c0;
+  --thumb-1: #2a2d30; --thumb-2: #1a1c1e;
+  --scene-bg: #0b0c0d; --scene-ground: #161819; --scene-grid-1: #3b3f43; --scene-grid-2: #2a2d30;
+  --code-bg: #08090a; --code-text: #e3e6e8; --code-gutter: #767d84;
+}
+:root[data-workspace="light"] { --scene-bg: #eef0f1; --scene-ground: #d5d9dc; --scene-grid-1: #a9b0b6; --scene-grid-2: #bfc5ca; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
 .theme-toggle { width: 34px; padding-left: 0; padding-right: 0; line-height: 1; }
@@ -545,3 +591,20 @@ h2.h3 { font-size: 1.17em; }
   .manual > li > div:nth-child(3) { grid-area: text; }
   .manual .go { grid-area: go; grid-column: auto; }
 }
+
+/* editor: workspace colour picker */
+.ws-options { display: grid; gap: 8px; margin: 14px 0 4px; }
+.ws-option { display: grid; grid-template-columns: auto auto 1fr; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.ws-option:has(input:checked) { border-color: var(--ink); background: var(--hover); }
+.ws-option b { display: block; }
+.ws-swatch { display: inline-flex; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1px var(--line-2); }
+.ws-swatch i { display: block; width: 16px; height: 28px; }
+
+/* My robots: the empty spot on the bench for a new robot */
+.new-tile { display: block; align-self: start; margin-top: 4px; min-width: 0; padding: 0; border: 0; background: none; color: var(--mat-text); font: inherit; cursor: pointer; text-align: center; }
+.new-tile .new-frame { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; aspect-ratio: 4 / 3;
+  border: 2px dashed color-mix(in srgb, var(--mat-text) 55%, transparent); border-radius: 3px; font-weight: 700; font-size: 16px;
+  transition: background .15s ease, border-color .15s ease; }
+.new-tile:hover .new-frame { background: color-mix(in srgb, var(--mat-text) 10%, transparent); border-color: var(--mat-text); }
+.new-tile:focus-visible { outline: none; }
+.new-tile:focus-visible .new-frame { outline: 3px solid var(--focus); outline-offset: 3px; }

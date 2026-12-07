@@ -1,7 +1,7 @@
 // The workshop editor. Four steps: Build (CAD), Wire, Code, Test (the simulator).
 
 import * as THREE from 'three';
-import { themeButton } from '../ui/theme.js';
+import { WORKSPACES, getWorkspace, setWorkspace, enterWorkspace } from '../ui/workspace.js';
 import { icon } from '../ui/icons.js';
 import { editorTour, tourSeen } from '../ui/tour.js';
 import { h, clear, toast, download, popupMenu, pressable, modal } from '../ui/dom.js';
@@ -33,6 +33,7 @@ const IR_KEYS = { ArrowUp: 0x18, ArrowDown: 0x52, ArrowLeft: 0x08, ArrowRight: 0
   1: 0x45, 2: 0x46, 3: 0x47, 4: 0x44, 5: 0x40, 6: 0x43, 7: 0x07, 8: 0x15, 9: 0x09, 0: 0x19, '*': 0x16, '#': 0x0D };
 
 export async function mountEditor(root, { project, readOnly = false, save, onExit, onFork, onReport, authorLine }) {
+  const leaveWorkspace = enterWorkspace(); // the editor's own colours (dark graphite unless changed)
   // ------------------------------------------------------------------ state
   const content = structuredClone(project.content || { version: '1.1', objects: [] });
   content.version = '1.1';
@@ -74,6 +75,23 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   const realBtn = h('button', { class: 'btn sm tape real-btn', title: 'What to buy and make to build this robot', onclick: () => openPartsList() }, icon('print'), h('span', { class: 'lbl' }, 'Build it for real'));
   const undoBtn = h('button', { class: 'btn sm ghost', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onclick: () => undo() }, icon('undo'));
   const redoBtn = h('button', { class: 'btn sm ghost', title: 'Redo (Ctrl+Y)', 'aria-label': 'Redo', onclick: () => redo() }, icon('redo'));
+  const workspaceBtn = h('button', { class: 'btn sm ghost', title: 'Workspace colours', 'aria-label': 'Workspace colours', 'aria-haspopup': 'dialog', onclick: () => pickWorkspace() }, icon('palette'));
+  // Choose the editor's colours; each choice applies straight away and is remembered.
+  function pickWorkspace() {
+    modal((box, close) => {
+      const current = getWorkspace();
+      const options = Object.entries(WORKSPACES).map(([key, w]) => {
+        const input = h('input', { type: 'radio', name: 'workspace', value: key, checked: key === current, onchange: () => setWorkspace(key) });
+        return h('label', { class: 'ws-option' }, input,
+          h('span', { class: 'ws-swatch', 'aria-hidden': 'true' }, ...w.swatch.map((c) => h('i', { style: { background: c } }))),
+          h('span', null, h('b', null, w.label), h('span', { class: 'tiny' }, w.note)));
+      });
+      box.append(h('h2', null, 'Workspace colours'),
+        h('p', { class: 'muted' }, 'How the editor looks on this device. The rest of the site keeps its own light or dark setting.'),
+        h('div', { class: 'ws-options', role: 'radiogroup', 'aria-label': 'Workspace colours' }, ...options),
+        h('div', { class: 'foot' }, h('button', { class: 'btn primary', onclick: () => close() }, 'Done')));
+    });
+  }
   const moreBtn = h('button', { class: 'btn sm ghost', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu' }, icon('more'));
   moreBtn.onclick = () => popupMenu(moreBtn, [
     { label: 'Export STL for 3D printing', onClick: exportSTL },
@@ -102,7 +120,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     h('div', { class: 'steps' }, modes, realBtn),
     readOnly ? h('span', { class: 'tiny author-line' }, authorLine || '') : null,
     readOnly && onFork ? h('button', { class: 'btn sm primary', onclick: () => onFork() }, 'Build your own') : null,
-    readOnly ? null : undoBtn, readOnly ? null : redoBtn, themeButton(h), moreBtn,
+    readOnly ? null : undoBtn, readOnly ? null : redoBtn, workspaceBtn, moreBtn,
   );
   const left = h('div', { class: 'ed-left' });
   const right = h('div', { class: 'ed-right' });
@@ -970,6 +988,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     window.removeEventListener('beforeunload', onUnload);
     view.dispose();
     shell.remove();
+    leaveWorkspace();
   };
 }
 

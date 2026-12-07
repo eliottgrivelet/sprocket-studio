@@ -99,6 +99,9 @@ await step('new robot via dialog opens editor', async () => {
   await click('.modal .btn.primary', 'Create');
   await until(() => $('.ed canvas'), 15000, 'editor canvas');
   await until(() => $$('.part').length > 5, 5000, 'library');
+  const root = document.documentElement;
+  if (root.dataset.workspace !== 'graphite' || root.getAttribute('data-theme') !== 'dark') throw new Error(`editor workspace ${root.dataset.workspace}/${root.getAttribute('data-theme')}, want graphite/dark`);
+  if (!$('.ed-top button[aria-label="Workspace colours"]')) throw new Error('no workspace colours button in the editor bar');
 });
 await step('first visit: editor tour walks through 5 tips, then never shows again', async () => {
   const card = await until(() => $('.tour-card'), 5000, 'tour');
@@ -247,7 +250,17 @@ await step('dashboard card: publish flow', async () => {
   input.value = 'Rover X';
   await click('.modal .btn.primary', 'Publish');
   await until(() => byText('.robot .tape-label', 'Published'), 3000, 'Published label');
+  if (document.documentElement.hasAttribute('data-workspace')) throw new Error('editor workspace colours leaked onto the dashboard');
   return `${(await P.listCommunity()).length} community builds`;
+});
+await step('dashboard: dashed "New robot" tile next to saved robots', async () => {
+  const tile = await until(() => $('.bench .new-tile'), 3000, 'new robot tile');
+  if (!/New robot/.test(tile.textContent)) throw new Error(`tile says "${tile.textContent.trim()}"`);
+  if (tile.parentElement !== $('.robot').parentElement) throw new Error('tile is not on the bench with the robots');
+  tile.click();
+  await until(() => $('.modal input'), 3000, 'new robot dialog');
+  await click('.modal .btn', 'Cancel');
+  await until(() => !$('.modal'), 3000, 'dialog closed');
 });
 let token;
 await step('share link works logged out (read-only + Build your own)', async () => {
