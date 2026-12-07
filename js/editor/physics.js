@@ -10,7 +10,7 @@
 
 import * as THREE from 'three';
 import RAPIER from 'rapier';
-import { CATALOG, massOf, JAW, jawX } from './catalog.js';
+import { CATALOG, massOf, JAW, jawX, motorOf, isWheel, wheelDims } from './catalog.js';
 import { Hardware } from './electronics.js';
 import { Sketch } from './interpreter.js';
 import { boardOf } from './electronics.js';
@@ -182,7 +182,7 @@ export class Simulation {
     // Riders: a part sitting on an attached arm/turntable (and touching nothing else
     // except motors) moves with it, e.g. a sensor on a turntable.
     const touches = (a, b) => boxes.get(a.id).intersectsBox(boxes.get(b.id));
-    const carriers = objs.filter((o) => isAttached(o) && o.type !== 'wheel' && boxes.has(o.id));
+    const carriers = objs.filter((o) => isAttached(o) && !isWheel(o) && boxes.has(o.id));
     const riderOf = new Map();
     for (const o of objs) {
       if (isAttached(o) || !boxes.has(o.id) || o.fixed || CATALOG[o.type]?.motor || CATALOG[o.type]?.controller) continue;
@@ -225,28 +225,30 @@ export class Simulation {
     for (const o of objs) {
       if (!isAttached(o)) continue;
       const motorObj = byId.get(o.attach.to);
-      const md = CATALOG[motorObj.type].motor;
+      const md = motorOf(motorObj);
       const mg = groups.get(motorObj.id), pg = groups.get(o.id);
       const bodyM = this.bodyOf.get(motorObj.id), bodyP = this.bodyOf.get(o.id);
       if (!bodyM || !bodyP || bodyM === bodyP) continue;
       mg.updateMatrixWorld(true);
       const axis = new THREE.Vector3(...md.axis).applyQuaternion(mg.getWorldQuaternion(tmpQ)).normalize();
-      const anchor = o.type === 'wheel' ? pg.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(...md.mount).applyMatrix4(mg.matrixWorld);
+      const anchor = isWheel(o) ? pg.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(...md.mount).applyMatrix4(mg.matrixWorld);
       const t1 = bodyM.translation(), t2 = bodyP.translation();
-      const data = RAPIER.JointData.revolute(
-        { x: anchor.x - t1.x, y: anchor.y - t1.y, z: anchor.z - t1.z },
-        { x: anchor.x - t2.x, y: anchor.y - t2.y, z: anchor.z - t2.z },
-        { x: axis.x, y: axis.y, z: axis.z });
+      const a1 = { x: anchor.x - t1.x, y: anchor.y - t1.y, z: anchor.z - t1.z }, a2 = { x: anchor.x - t2.x, y: anchor.y - t2.y, z: anchor.z - t2.z };
+      // linear actuators and lead-screw stages slide the attached part along the axis; everything else turns it
+      const slides = md.kind === 'linear' || md.kind === 'stage';
+      const data = slides ? RAPIER.JointData.prismatic(a1, a2, { x: axis.x, y: axis.y, z: axis.z }) : RAPIER.JointData.revolute(a1, a2, { x: axis.x, y: axis.y, z: axis.z });
+      if (slides) { data.limitsEnabled = true; data.limits = [0, md.stroke]; }
       const joint = this.world.createImpulseJoint(data, bodyM, bodyP, true);
       joint.setContactsEnabled(false);
       // Force-based: gains are real torques (N·m), independent of the wheel's tiny inertia.
-      joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
+      if (!slides) joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
       const torque = md.torque || 0.1;
-      this.bindings.push({ joint, motorObj, kind: md.kind, maxSpeed: md.maxSpeed || 0,
+      this.bindings.push({ joint, motorObj, partObj: o, kind: md.kind, maxSpeed: md.maxSpeed || 0,
         damping: md.maxSpeed ? torque / md.maxSpeed : torque * 0.06, stiffness: torque * 3,
         // steppers/servos: closed loop on the measured shaft angle (bodies start unrotated, so
         // the world axis at build time is the axis in bodyM's frame)
-        bodyM, bodyP, axisLocal: axis.clone(), anchorM: new THREE.Vector3(anchor.x - t1.x, anchor.y - t1.y, anchor.z - t1.z), angle: 0, halfSteps: md.halfSteps, torque });
+        bodyM, bodyP, axisLocal: axis.clone(), anchorM: new THREE.Vector3(anchor.x - t1.x, anchor.y - t1.y, anchor.z - t1.z), angle: 0, halfSteps: md.halfSteps, torque,
+        thrust: md.thrust, speed: md.speed, stroke: md.stroke, steps: md.steps, lead: md.lead, slide0: slides ? new THREE.Vector3(t2.x - t1.x, t2.y - t1.y, t2.z - t1.z).dot(axis) : 0 });
     }
     this.buildGrippers(objs);
 
@@ -329,6 +331,58 @@ export class Simulation {
   }
 
   // Shaft angle of a stepper binding: twist of bodyP relative to bodyM about the axis, unwrapped.
+  // Turn rate of the attached part relative to the motor, about the shaft (rad/s)
+  shaftSpeed(b) {
+    const r = b.bodyM.rotation(), wm = b.bodyM.angvel(), wp = b.bodyP.angvel();
+    const axis = b.axisLocal.clone().applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w));
+    return (wp.x - wm.x) * axis.x + (wp.y - wm.y) * axis.y + (wp.z - wm.z) * axis.z;
+  }
+  // How far a slide joint has moved from where the part was built (m)
+  slidePos(b) {
+    const r = b.bodyM.rotation(), t1 = b.bodyM.translation(), t2 = b.bodyP.translation();
+    const axis = b.axisLocal.clone().applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w));
+    return new THREE.Vector3(t2.x - t1.x, t2.y - t1.y, t2.z - t1.z).dot(axis) - b.slide0;
+  }
+
+  // Omni and mecanum wheels: their colliders have no friction; instead the rollers grip along one
+  // direction only (the rolling direction for omni, 45° to it for mecanum) and slide freely across it.
+  applyGrip(dt) {
+    if (this.gripWheels === undefined) {
+      this.gripWheels = [...this.parts.values()].filter((p) => CATALOG[p.obj.type]?.grip && p.body.isDynamic());
+      let m = 0;
+      for (const h of this.robotBodies) { const b = this.world.getRigidBody(h); if (b?.isDynamic()) m += b.mass(); }
+      this.robotMass = m;
+    }
+    if (!this.gripWheels.length) return;
+    const g = WORLDS[this.worldName].g, up = new THREE.Vector3(0, 1, 0);
+    const grounded = [];
+    for (const p of this.gripWheels) {
+      const b = p.body, r = b.rotation(), q = new THREE.Quaternion(r.x, r.y, r.z, r.w), t = b.translation();
+      const c = p.offPos.clone().applyQuaternion(q).add(new THREE.Vector3(t.x, t.y, t.z));
+      const { r: rad } = wheelDims(p.obj);
+      const hit = this.world.castRay(new RAPIER.Ray(c, { x: 0, y: -1, z: 0 }), rad + 0.006, true, undefined, undefined, undefined, undefined,
+        (col) => !this.robotBodies.has(col.parent()?.handle));
+      if (hit) grounded.push({ p, q: q.multiply(p.offQuat), c, rad });
+    }
+    if (!grounded.length) return;
+    const n = grounded.length, mEff = this.robotMass / n, maxImp = 1.0 * (this.robotMass * g / n) * dt;
+    for (const { p, q, c, rad } of grounded) {
+      const axle = new THREE.Vector3(1, 0, 0).applyQuaternion(q); axle.y = 0; axle.normalize();
+      const roll = new THREE.Vector3().crossVectors(axle, up).normalize();
+      const s = p.obj.params.hand === 'right' ? 1 : -1;
+      const grip = CATALOG[p.obj.type].grip === 'mecanum' ? roll.clone().addScaledVector(axle, s).normalize() : roll;
+      const cp = c.clone().addScaledVector(up, -rad), b = p.body, t = b.translation(), v = b.linvel(), w = b.angvel();
+      const arm = cp.clone().sub(new THREE.Vector3(t.x, t.y, t.z));
+      const vel = new THREE.Vector3(v.x, v.y, v.z).add(new THREE.Vector3(w.x, w.y, w.z).cross(arm));
+      vel.y = 0;
+      const slip = vel.dot(grip);
+      const imp = grip.clone().multiplyScalar(-THREE.MathUtils.clamp(mEff * slip, -maxImp, maxImp));
+      const side = vel.clone().addScaledVector(grip, -slip); // free rollers: a little rolling resistance only
+      imp.addScaledVector(side, -mEff * 0.02);
+      b.applyImpulseAtPoint({ x: imp.x, y: imp.y, z: imp.z }, { x: cp.x, y: cp.y, z: cp.z }, true);
+    }
+  }
+
   shaftAngle(b) {
     const qm = b.bodyM.rotation(), qp = b.bodyP.rotation();
     const rel = new THREE.Quaternion(qm.x, qm.y, qm.z, qm.w).invert().multiply(new THREE.Quaternion(qp.x, qp.y, qp.z, qp.w));
@@ -352,7 +406,7 @@ export class Simulation {
     if (kind === 'ball') desc = RAPIER.ColliderDesc.ball(p.r);
     else if (kind === 'cylinder') desc = RAPIER.ColliderDesc.cylinder(p.h / 2, p.r);
     else if (kind === 'cone') desc = RAPIER.ColliderDesc.cone(p.h / 2, p.r);
-    else if (kind === 'wheel') { desc = RAPIER.ColliderDesc.roundCylinder(p.w / 2 - 0.002, p.r - 0.002, 0.002); extraQ.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2); }
+    else if (kind === 'wheel') { const wd = wheelDims(o); desc = RAPIER.ColliderDesc.roundCylinder(wd.w / 2 - 0.002, wd.r - 0.002, 0.002); extraQ.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2); }
     else if (kind === 'hull' && pts.length >= 12) desc = RAPIER.ColliderDesc.convexHull(pts);
     else if (d.colliderBox) { // e.g. gripper: base only, the jaws get their own bodies
       const [sx, sy, sz] = d.colliderBox.size;
@@ -371,6 +425,7 @@ export class Simulation {
     if (d.friction === 0) desc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
     const col = this.world.createCollider(desc, body);
     this.colliderPart.set(col.handle, o.id);
+    (this.partCollider ||= new Map()).set(o.id, col);
     this.bodyOf.set(o.id, body);
     this.parts.set(o.id, { obj: o, group: gr, body, offPos: wp.clone().sub(bodyPos), offQuat: wq.clone() });
   }
@@ -441,6 +496,17 @@ export class Simulation {
     return { dist: toi, point: origin.addScaledVector(dir, toi), collider: hit.collider };
   }
 
+  // Total contact force (N) on a part from other bodies (parts glued into the same body don't count)
+  contactForce(o) {
+    const col = this.partCollider?.get(o.id);
+    if (!col) return 0;
+    let impulse = 0;
+    this.world.contactPairsWith(col, (other) => {
+      this.world.contactPair(col, other, (m) => { for (let i = 0; i < m.numContacts(); i++) impulse += m.contactImpulse(i); });
+    });
+    return impulse / this.world.timestep;
+  }
+
   // Library parts with sim.in: 0..1 (digital pins read HIGH at 0.5 and above)
   simInput(o, pin) {
     const sim = CATALOG[o.type]?.sim || {};
@@ -474,7 +540,18 @@ export class Simulation {
         return up.y < Math.SQRT1_2 ? 1 : 0;
       }
       case 'toggle': return this.toggles.get(o.id) ? 1 : 0;
-      case 'slider': return (this.potValues.get(o.id) ?? o.props?.start ?? sim.start ?? 50) / 100;
+      case 'slider': {
+        const set = (this.potValues.get(o.id) ?? o.props?.start ?? sim.start ?? 50) / 100;
+        if (sim.from === 'force') { // FSR: about 0.2 N to 20 N, roughly logarithmic, or a press from the Test panel
+          const f = this.contactForce(o);
+          return Math.max(set, f > 0.2 ? Math.min(1, Math.log10(f / 0.2) / 2) : 0);
+        }
+        if (sim.from === 'light') { // room light from the Test panel, dimmed by anything overhead
+          const shaded = [[0, 0], [0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02]].filter(([x, z]) => this.rayFromPart(o, new THREE.Vector3(x, 0.004, z), new THREE.Vector3(0, 1, 0), 0.5)).length; // from just above the board, which may sit a hair into the floor
+          return set * (1 - 0.16 * shaded);
+        }
+        return set;
+      }
       case 'joystick': {
         if (pin === 'SW') return held ? 0 : 1;
         const s = this.sticks.get(o.id) || { x: 0, y: 0 };
@@ -573,6 +650,21 @@ export class Simulation {
         b.joint.configureMotorPosition(target, b.stiffness, b.damping);
         this.holdAssist(b, target - this.shaftAngle(b));
       }
+      else if (b.kind === 'bldc') { // brushless + ESC: spins with the throttle; a propeller on it pushes along the shaft
+        const th = hw.escThrottle(b.motorObj);
+        b.joint.configureMotorVelocity(th * b.maxSpeed, b.damping * 4);
+        if (th > 0 && b.thrust && CATALOG[b.partObj.type]?.thrust) {
+          const r = b.bodyM.rotation(), q = new THREE.Quaternion(r.x, r.y, r.z, r.w), t = b.bodyM.translation();
+          const dir = b.axisLocal.clone().applyQuaternion(q).multiplyScalar(b.thrust * th * th * dt);
+          const at = b.anchorM.clone().applyQuaternion(q).add(new THREE.Vector3(t.x, t.y, t.z));
+          b.bodyM.applyImpulseAtPoint({ x: dir.x, y: dir.y, z: dir.z }, { x: at.x, y: at.y, z: at.z }, true);
+        }
+      }
+      else if (b.kind === 'linear') b.joint.configureMotorVelocity(hw.motorSpeed(b.motorObj) * b.speed, 40);
+      else if (b.kind === 'stage') { // lead screw: steps / 200 turns x lead, as fast as the motor allows
+        const target = THREE.MathUtils.clamp((hw.stepperHalfSteps(b.motorObj) / b.steps) * b.lead, 0, b.stroke);
+        b.joint.configureMotorVelocity(THREE.MathUtils.clamp((target - this.slidePos(b)) * 30, -b.maxSpeed, b.maxSpeed), 60);
+      }
       else if (b.kind === 'stepper') {
         // Follows the commanded step count, limited by top speed and torque, so it
         // lags (and can be stalled) when stepped too fast or overloaded.
@@ -658,6 +750,7 @@ export class Simulation {
         try { this.sketch.step(this.time * 1000); } catch (e) { this.onError(e); }
       }
       this.updateOutputs(dt);
+      this.applyGrip(dt);
       this.world.step();
     }
     this.sync();

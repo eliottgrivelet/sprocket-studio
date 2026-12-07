@@ -447,4 +447,56 @@ void loop() {
   delay(100);
 }
 ` },
+  stepdir: { label: 'Stepper with A4988 driver', code: `// NEMA 17 through an A4988: STEP -> 3, DIR -> 4, EN -> 8.
+// In the A4988's Design panel, choose the motor under "Drives".
+const int STEP_PIN = 3, DIR_PIN = 4, EN_PIN = 8;
+
+void turnSteps(long steps) {               // 200 steps = one turn (1.8 degrees each)
+  digitalWrite(DIR_PIN, steps >= 0 ? HIGH : LOW);
+  for (long i = 0; i < abs(steps); i++) {
+    digitalWrite(STEP_PIN, HIGH);
+    delayMicroseconds(800);
+    digitalWrite(STEP_PIN, LOW);
+    delayMicroseconds(800);
+  }
+}
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(STEP_PIN, OUTPUT);
+  pinMode(DIR_PIN, OUTPUT);
+  pinMode(EN_PIN, OUTPUT);
+  digitalWrite(EN_PIN, LOW);               // LOW = motor powered
+}
+
+void loop() {
+  Serial.println("quarter turn forward");
+  turnSteps(50);
+  delay(1000);
+  Serial.println("quarter turn back");
+  turnSteps(-50);
+  delay(1000);
+}
+` },
+  l298n: { label: 'Two motors on an L298N', code: `// L298N: ENA -> 5, IN1 -> 7, IN2 -> 8 (motor A); ENB -> 6, IN3 -> 9, IN4 -> 10 (motor B).
+// In the L298N's Design panel, choose the left and right motors as Motor A and Motor B.
+void drive(int en, int in1, int in2, int speed) {   // -255 .. 255
+  digitalWrite(in1, speed > 0 ? HIGH : LOW);
+  digitalWrite(in2, speed < 0 ? HIGH : LOW);
+  analogWrite(en, abs(speed));
+}
+
+void setup() {
+  for (int p = 5; p <= 10; p++) pinMode(p, OUTPUT);
+}
+
+void loop() {
+  drive(5, 7, 8, 200);  drive(6, 9, 10, 200);   // forward
+  delay(2000);
+  drive(5, 7, 8, 120);  drive(6, 9, 10, -120);  // spin
+  delay(800);
+  drive(5, 7, 8, 0);    drive(6, 9, 10, 0);     // stop
+  delay(1000);
+}
+` },
 };

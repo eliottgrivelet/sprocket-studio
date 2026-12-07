@@ -103,11 +103,12 @@ function motorDC(p, color) {
   ];
 }
 function servo(p, color) {
+  const s = p.s || 1; // 1 = SG90 size; MG996R is about 1.77x
   return [
-    mesh(new THREE.BoxGeometry(0.023, 0.022, 0.0122), mat(color)),
-    mesh(new THREE.BoxGeometry(0.032, 0.0025, 0.0122), mat(color), [0, 0.006, 0]),
-    mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.004, 20), mat(color), [0.006, 0.013, 0]),
-    mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.004, 12), mat('#f8fafc'), [0.006, 0.0165, 0]),
+    mesh(new THREE.BoxGeometry(0.023 * s, 0.022 * s, 0.0122 * s), mat(color)),
+    mesh(new THREE.BoxGeometry(0.032 * s, 0.0025 * s, 0.0122 * s), mat(color), [0, 0.006 * s, 0]),
+    mesh(new THREE.CylinderGeometry(0.006 * s, 0.006 * s, 0.004 * s, 20), mat(color), [0.006 * s, 0.013 * s, 0]),
+    mesh(new THREE.CylinderGeometry(0.0022 * s, 0.0022 * s, 0.004 * s, 12), mat('#f8fafc'), [0.006 * s, 0.0165 * s, 0]),
   ];
 }
 // 28BYJ-48: can lying on its side, shaft along +X, 8 mm off-centre (like the real one).
@@ -341,6 +342,20 @@ export const CATALOG = {
     motor: { kind: 'servo', torque: 0.18, mount: [0.006, 0.0185, 0], axis: [0, 1, 0] },
     pins: [{ name: 'SIG', role: 'pwm' }],
   },
+  servo_sg90: {
+    type: 'servo_sg90', label: 'SG90 micro servo', icon: 'servo', category: 'mechanical', color: '#2563eb', tags: ['9g servo', 'micro servo', 'tower pro'],
+    tip: 'Tiny 9 g servo, 0–180°, about 1.8 kg·cm. Signal (orange) on a pin, Servo library: s.attach(pin); s.write(angle). Fine for light flaps and sensor turrets.',
+    params: {}, build: (o) => servo(o.params, o.color), collider: 'box', mass: 0.009,
+    motor: { kind: 'servo', torque: 0.18, mount: [0.006, 0.0185, 0], axis: [0, 1, 0] },
+    pins: [{ name: 'SIG', role: 'pwm' }],
+  },
+  servo_mg996r: {
+    type: 'servo_mg996r', label: 'MG996R metal-gear servo', icon: 'servo', category: 'mechanical', color: '#18181b', tags: ['mg996r', 'mg995', 'standard servo', 'high torque servo', 'robot arm servo'],
+    tip: 'Standard-size servo with metal gears, 0–180°, about 10 kg·cm: strong enough for robot-arm joints. Same Servo library code as the SG90. Power it from its own 5–6 V supply on a real robot.',
+    params: { s: 1.77 }, build: (o) => servo(o.params, o.color), collider: 'box', mass: 0.055,
+    motor: { kind: 'servo', torque: 1.0, mount: [0.006 * 1.77, 0.0185 * 1.77, 0], axis: [0, 1, 0] },
+    pins: [{ name: 'SIG', role: 'pwm' }],
+  },
   stepper: {
     type: 'stepper', label: 'Stepper motor', icon: 'stepper', category: 'mechanical', color: '#cbd5e1',
     tip: '28BYJ-48 with ULN2003 driver: 2048 steps per turn. Use the Stepper library with pins in the order IN1, IN3, IN2, IN4.',
@@ -518,6 +533,18 @@ export const CATEGORIES = [
 export function def(type) { return CATALOG[type]; }
 
 let counter = 0;
+// A part's motor, with mount and axis worked out for its size (library motors depend on their params)
+export function motorOf(o) {
+  const d = CATALOG[o?.type];
+  return d?.motorOf ? d.motorOf(o.params || d.params || {}) : d?.motor;
+}
+export const isWheel = (o) => CATALOG[o?.type]?.collider === 'wheel';
+// Wheel radius and width in metres (built-in wheels store metres, library wheels millimetres)
+export function wheelDims(o) {
+  const d = CATALOG[o.type], p = o.params || {};
+  return d.library ? { r: (p.d || 60) / 2000, w: (p.w || 25) / 1000 } : { r: p.r, w: p.w };
+}
+
 export function newObject(type, overrides = {}) {
   const d = CATALOG[type];
   return {
