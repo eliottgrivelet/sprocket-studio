@@ -5,9 +5,21 @@ import { WORKSPACES, getWorkspace, setWorkspace, enterWorkspace } from '../ui/wo
 import { icon } from '../ui/icons.js';
 import { editorTour, tourSeen } from '../ui/tour.js';
 import { h, clear, toast, download, popupMenu, pressable, modal } from '../ui/dom.js';
-import { partsList, partsListText } from './parts-list.js';
+import { partsList, partsListText, toolsFor } from './parts-list.js';
 import { stepStatus } from './steps.js';
-import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale } from './catalog.js';
+import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale, applyChoice, worksInTest } from './catalog.js';
+import { LIBRARY_GROUPS } from './library/index.js';
+
+// Words a part can be found by: name, id, tags, group, and every size/material choice
+const searchCache = new WeakMap();
+function searchText(d) {
+  if (!searchCache.has(d)) {
+    const group = LIBRARY_GROUPS.find((g) => g.id === d.group)?.label || '';
+    const choices = (d.paramSchema || []).filter((r) => r[2] === 'choice').flatMap((r) => r[3].flatMap((c) => [c[0], c[1]]));
+    searchCache.set(d, [d.label, d.type.replace(/_/g, ' '), group, ...(d.tags || []), ...choices].join(' ').toLowerCase());
+  }
+  return searchCache.get(d);
+}
 import { getCached, preloadAssets, listAssets, deleteAsset, exportAssets } from '../data/assets.js';
 import { ACCEPT, UNITS, SAMPLES, importMesh, importFromUrl } from './importer.js';
 import { currentUser, isCloud } from '../data/db.js';
@@ -55,6 +67,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   let catTab = 'shapes';
   let partQuery = '';
   let printOpen = false;
+  const openGroups = new Set(['mechanical:popular', 'electronics:popular']);
   let codeTab = content.electronics.codeMode || 'code';
   let blocksApi = null;
   const history = [JSON.stringify(snapshot())];
@@ -212,8 +225,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   }
 
   function openPartsList() {
-    const list = partsList(content);
-    const text = partsListText(list);
+    const list = partsList(content), ts = toolsFor(content);
+    const text = partsListText(list, ts);
     modal((box, close) => {
       box.classList.add('parts-dlg');
       const ta = h('textarea', { class: 'input mono', readOnly: true, rows: 8, 'aria-label': 'Parts list as text', style: { display: 'none' } });
@@ -231,6 +244,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
           : h('p', { class: 'muted' }, 'Nothing to buy yet. Add motors, wheels, sensors or a board in Build.'),
         ...(list.make.length ? [h('h3', null, 'Parts to 3D print or cut'),
           h('ul', { class: 'plist make' }, ...list.make.map((m) => h('li', null, h('span', null, m.name), m.dims ? h('span', { class: 'muted mono' }, m.dims) : null)))] : []),
+        ...(list.buy.length || list.make.length ? [h('h3', null, 'Tools and supplies'),
+          h('ul', { class: 'plist tools' }, ...[...ts.tools, ...ts.supplies].map((t) => h('li', null, h('span', null, t))))] : []),
         ta,
         h('div', { class: 'foot' }, copy, stl, h('button', { class: 'btn primary', onclick: () => close() }, 'Done')));
     });
@@ -426,18 +441,46 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
           onFork ? 'Click “Build your own” to copy it into your workshop and change anything.' : '')));
     }
     if (!readOnly) {
-      const tile = (d) => pressable(h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) },
-        h('span', { class: 'pi' }, icon(d.icon, { size: 36 })), h('span', { class: 'pl' }, d.label)), `Add ${d.label}`);
+      const tile = (d, groupName) => pressable(h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) },
+        h('span', { class: 'pi' }, icon(d.icon, { size: 36 })),
+        h('span', { class: 'pl' }, d.label, groupName ? h('span', { class: 'pg' }, groupName) : null),
+        worksInTest(d) ? h('span', { class: 'works-tag', title: 'Works in Test' }, icon('play', { size: 11 }), h('span', { class: 'sr-only' }, 'Works in Test')) : null), `Add ${d.label}`);
       const tabs = h('div', { class: 'cat-tabs' }, ...CATEGORIES.filter((c) => c.id !== 'print').map((c) =>
         h('button', { class: c.id === catTab ? 'on' : '', 'aria-pressed': String(c.id === catTab), onclick: () => { catTab = c.id; partQuery = ''; renderPanels(); } }, c.label)));
-      const grid = h('div', { class: 'parts parts-main' });
-      // "Find a part" searches every tab (3D-printable parts too); filtering in place keeps the box focused
+      const grid = h('div', { class: 'parts-main' });
+      const groupLabel = (d) => LIBRARY_GROUPS.find((g) => g.id === d.group && g.category === d.category)?.label || (d.category === 'print' ? '3D printing' : 'Shapes');
+      // Mechanical and Electronics: drop-down groups (Popular open); Shapes: one grid
+      const groupedTab = () => {
+        const wrap = [];
+        for (const g of LIBRARY_GROUPS.filter((x) => x.category === catTab)) {
+          const defs = Object.values(CATALOG).filter((d) => d.category === catTab && d.group === g.id);
+          if (!defs.length) continue;
+          const key = `${catTab}:${g.id}`, open = openGroups.has(key);
+          const body = open ? h('div', { class: 'parts' }, ...defs.map((d) => tile(d))) : null;
+          wrap.push(h('div', { class: `part-group${open ? ' open' : ''}` },
+            h('button', { class: 'group-toggle', type: 'button', 'aria-expanded': String(open),
+              onclick: () => { if (openGroups.has(key)) openGroups.delete(key); else openGroups.add(key); fillGrid(); } },
+            h('span', { class: 'grow' }, g.label), h('span', { class: 'tiny' }, `${defs.length} parts`), h('span', { class: 'chev' }, icon('down'))), body));
+        }
+        return wrap;
+      };
+      // "Find a part" searches every tab: names, sizes, materials, tags (robot types too), group names
+      const MAX_HITS = 60;
       const fillGrid = () => {
         const q = partQuery.trim().toLowerCase();
-        const defs = Object.values(CATALOG).filter((d) => (q ? `${d.label} ${d.type.replace(/_/g, ' ')}`.toLowerCase().includes(q) : d.category === catTab));
-        grid.replaceChildren(...defs.map(tile));
-        if (q && !defs.length) grid.append(h('div', { class: 'tiny parts-none' }, `No parts match “${partQuery.trim()}”.`));
         tabs.classList.toggle('dim', !!q);
+        if (!q) {
+          grid.className = catTab === 'shapes' ? 'parts parts-main' : 'parts-main grouped';
+          grid.replaceChildren(...(catTab === 'shapes' ? Object.values(CATALOG).filter((d) => d.category === 'shapes').map((d) => tile(d)) : groupedTab()));
+          return;
+        }
+        grid.className = 'parts parts-main';
+        const words = q.split(/\s+/);
+        const hits = Object.values(CATALOG).filter((d) => d.category && words.every((w) => searchText(d).includes(w)))
+          .map((d) => [d, d.label.toLowerCase().startsWith(q) ? 0 : d.label.toLowerCase().includes(q) ? 1 : 2]).sort((a, b) => a[1] - b[1]).map(([d]) => d);
+        grid.replaceChildren(...hits.slice(0, MAX_HITS).map((d) => tile(d, groupLabel(d))));
+        if (!hits.length) grid.append(h('div', { class: 'tiny parts-none' }, `No parts match “${partQuery.trim()}”.`));
+        else if (hits.length > MAX_HITS) grid.append(h('div', { class: 'tiny parts-none' }, `${hits.length - MAX_HITS} more. Type more to narrow it down.`));
       };
       const search = h('input', { class: 'input part-search', type: 'search', placeholder: 'Find a part', 'aria-label': 'Find a part', value: partQuery });
       search.addEventListener('input', () => { partQuery = search.value; fillGrid(); });
@@ -631,13 +674,31 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       } else sec.append(h('div', { class: 'tiny', style: { color: 'var(--wire, #f87171)' } }, 'Mesh file not on this device. Re-import it to see this part.'));
     }
     const UI = { cm: [100, 'cm', 0.1], mm: [1000, 'mm', 0.5], count: [1, '', 1], pct: [100, '%', 5] };
-    for (const [key, label, unit = 'cm'] of d.paramSchema || []) {
+    for (const [key, label, unit = 'cm', choices] of d.paramSchema || []) {
+      if (unit === 'choice') { // size, length, material…: a list, and the model rebuilds to match
+        const cur = String(o.params[key] ?? choices[0][0]);
+        const s = h('select', { disabled: ro, 'aria-label': label }, ...choices.map(([v, l]) => h('option', { value: String(v), selected: String(v) === cur }, l)));
+        s.addEventListener('change', () => {
+          if (!applyChoice(o, key, s.value)) return;
+          view.rebuild(o);
+          if (o.attach?.to) { const m = byId().get(o.attach.to); if (m && o.type === 'wheel') { placeOnShaft(o, m); view.setTransform(o); } }
+          view.select(sel, { gizmo: !ro }); changed(); renderPanels();
+        });
+        sec.append(h('div', { class: 'prop' }, label, s));
+        continue;
+      }
       const [k, suffix, step] = UI[unit];
       sec.append(h('div', { class: 'prop' }, suffix ? `${label} (${suffix})` : label, num(Math.round(o.params[key] * k * 100) / 100, (v) => {
         o.params[key] = unit === 'count' ? Math.max(1, Math.round(v)) : Math.max(unit === 'pct' ? 0.01 : 0.0002, v / k); view.rebuild(o);
         if (o.attach?.to) { const m = byId().get(o.attach.to); if (m && o.type === 'wheel') { placeOnShaft(o, m); view.setTransform(o); } }
         view.select(sel, { gizmo: !ro }); changed();
       })));
+    }
+    if (d.specs) { // library parts: the numbers you'd check before buying (and whether it does anything in Test)
+      const rows = d.specs(o.params);
+      sec.append(h('div', { class: 'spec-sheet' }, h('h5', null, 'Spec sheet'),
+        h('dl', null, ...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, String(v))])),
+        h('p', { class: 'tiny' }, worksInTest(d) ? 'Works in Test.' : 'Looks and weight only: it sits on your robot in Test but doesn’t do anything.')));
     }
     const color = h('input', { type: 'color', value: o.color, disabled: ro });
     color.addEventListener('input', () => { o.color = color.value; view.rebuild(o); view.select(sel, { gizmo: !ro }); });

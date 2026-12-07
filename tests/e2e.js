@@ -172,6 +172,33 @@ await step('build screen: find a part', async () => {
   type(''); await sleep(100);
   if (!$$('.parts-main .part').length) throw new Error('clearing the search left no parts');
 });
+await step('parts library: groups, search, spec sheet, works-in-test mark', async () => {
+  await click('.cat-tabs button', 'Mechanical');
+  const toggle = (name) => [...$$('.ed-left .group-toggle')].find((b) => b.textContent.includes(name));
+  if (toggle('Popular')?.getAttribute('aria-expanded') !== 'true') throw new Error('Popular should start open');
+  const fast = toggle('Fasteners');
+  if (!fast || fast.getAttribute('aria-expanded') !== 'false' || !/\d+ parts/.test(fast.textContent)) throw new Error(`Fasteners header: ${fast?.textContent}`);
+  if (byText('.ed-left .part', 'Socket-head cap screw')) throw new Error('closed group shows its parts');
+  const gm = byText('.ed-left .part', 'Gear motor');
+  if (!gm?.querySelector('.works-tag')) throw new Error('Gear motor has no works-in-Test mark');
+  fast.click(); await sleep(100);
+  const screw = await until(() => byText('.ed-left .part', 'Socket-head cap screw'), 2000, 'screw tile');
+  if (screw.querySelector('.works-tag')) throw new Error('a screw should not say it works in Test');
+  toggle('Fasteners').click(); await sleep(100);
+  await click('.cat-tabs button', 'Shapes');
+  const box = $('.part-search');
+  box.value = 'M3'; box.dispatchEvent(new Event('input', { bubbles: true })); await sleep(100);
+  const hit = byText('.parts-main .part', 'Socket-head cap screw');
+  if (!hit || !hit.textContent.includes('Fasteners')) throw new Error(`search M3: ${$$('.parts-main .part').slice(0, 5).map((p) => p.textContent).join(' | ')}`);
+  hit.click(); await sleep(200);
+  box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true }));
+  const sheet = await until(() => $('.ed-right .spec-sheet'), 2000, 'spec sheet');
+  if (!sheet.textContent.includes('M3 × 0.5 mm')) throw new Error(`spec sheet: ${sheet.textContent}`);
+  const size = $('.ed-right select[aria-label="Size"]');
+  size.value = 'M5'; size.dispatchEvent(new Event('change')); await sleep(200);
+  if (!$('.ed-right .spec-sheet').textContent.includes('M5 × 0.8 mm')) throw new Error('size change not in the spec sheet');
+  await click('.sel-bar button', 'Delete', { wait: 150 });
+});
 await step('build screen: selection bar (drop to floor, duplicate, delete)', async () => {
   await click('.part', 'Box');
   const n = $$('.olist > div').length;

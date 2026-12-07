@@ -11,6 +11,8 @@
 import * as THREE from 'three';
 import * as PR from './printables.js';
 import { getCached } from '../data/assets.js';
+import { libraryDefs, worksInTest } from './library/index.js';
+import { MATERIALS, PRINT_MATERIALS, densityOf, materialChoices } from './library/materials.js';
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, ...extra });
 const mesh = (geo, material, pos, rot) => {
@@ -231,10 +233,12 @@ function customGeometry(p) {
   return g.scale(s, s, s);
 }
 
+// Material choice for 3D-printed shapes and parts (sets colour and mass)
+const PRINT_MATERIAL = ['material', 'Material', 'choice', materialChoices(PRINT_MATERIALS)];
 const volCache = new Map();
 function printable(type, label, icon, color, gen, params, paramSchema) {
   return {
-    type, label, icon, category: 'print', csgable: true, printable: true, color, params, paramSchema,
+    type, label, icon, category: 'print', csgable: true, printable: true, color, params, paramSchema: [...(paramSchema || []), PRINT_MATERIAL],
     geometry: (p) => gen(p),
     build: (o) => [mesh(gen(o.params), mat(o.color))],
     collider: 'hull',
@@ -249,7 +253,7 @@ function printable(type, label, icon, color, gen, params, paramSchema) {
 function shapeDef(type, label, icon, params, color) {
   return {
     type, label, icon, category: 'shapes', csgable: true, color, params,
-    paramSchema: SHAPE_PARAMS[type],
+    paramSchema: [...SHAPE_PARAMS[type], PRINT_MATERIAL],
     geometry: (p) => primitiveGeometry(type, p),
     build: (o) => [mesh(primitiveGeometry(type, o.params), mat(o.color))],
     collider: type === 'box' ? 'box' : type === 'sphere' ? 'ball' : type === 'cylinder' ? 'cylinder' : type === 'cone' ? 'cone' : 'hull',
@@ -470,6 +474,25 @@ export const CATALOG = {
   },
 };
 
+// The parts library (js/editor/library): hundreds of looks-and-weight parts, merged in as
+// ordinary definitions. Built-in mechanical and electronics parts make up each tab's Popular group.
+for (const d of Object.values(CATALOG)) if (d.category === 'mechanical' || d.category === 'electronics') d.group = 'popular';
+for (const [type, d] of Object.entries(libraryDefs())) {
+  if (CATALOG[type]) throw new Error(`library part "${type}" clashes with a built-in part`);
+  CATALOG[type] = d;
+}
+export { worksInTest };
+
+// Set a size/material style choice on a part: the value, its params patch, and (materials) colour.
+export function applyChoice(o, key, value) {
+  const row = (CATALOG[o.type]?.paramSchema || []).find((r) => r[0] === key && r[2] === 'choice');
+  const c = row?.[3].find((x) => String(x[0]) === String(value));
+  if (!c) return false;
+  o.params = { ...o.params, [key]: c[0], ...(c[2] || {}) };
+  if (key === 'material' && MATERIALS[c[0]]) o.color = MATERIALS[c[0]].color;
+  return true;
+}
+
 export const CATEGORIES = [
   { id: 'shapes', label: 'Shapes' },
   { id: 'mechanical', label: 'Mechanical' },
@@ -501,7 +524,10 @@ export function massOf(o) {
   if (o.mass != null && o.mass > 0) return o.mass;
   const d = CATALOG[o.type];
   if (d.mass) return d.mass;
-  if (d.volume) return Math.max(0.002, d.volume(o.params) * DENSITY);
+  if (d.volume) {
+    const rho = d.density ? d.density(o.params) : o.params?.material ? densityOf(o.params.material, true) : DENSITY;
+    return Math.max(d.library ? 0.00005 : 0.002, d.volume(o.params) * rho);
+  }
   if (o.type === 'csg') return Math.max(0.002, (o.children || []).reduce((s, c) => s + massOf(c), 0) * (o.op === 'union' ? 1 : 0.6));
   return 0.01;
 }
