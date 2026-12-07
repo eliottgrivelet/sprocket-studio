@@ -18,7 +18,7 @@ export function audit(doc = document) {
     if (!labelled) issues.push(`unlabelled ${el.tagName.toLowerCase()}${el.type ? `[type=${el.type}]` : ''} placeholder="${el.placeholder || ''}"`);
   }
   for (const img of doc.querySelectorAll('img')) if (!img.hasAttribute('alt')) issues.push(`img without alt: ${img.src.slice(-40)}`);
-  for (const el of doc.querySelectorAll('[onclick], .card .thumb, .part, .olist > div, .tv-card')) {
+  for (const el of doc.querySelectorAll('[onclick], .robot .print, .part, .olist > div, .tv-card')) {
     if (!vis(el) || /^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) continue;
     if (el.tabIndex < 0 && !el.closest('button, a')) issues.push(`clickable but not keyboard-focusable: ${desc(el)}`);
   }

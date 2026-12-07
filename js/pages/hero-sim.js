@@ -3,10 +3,13 @@
 // stays put (and shows) on phones, with reduced motion, or when WebGL is unavailable.
 const NOOP = () => {};
 
-function webglWorks() {
+// Probe, then give the context straight back: browsers keep only ~16 alive.
+export function webglWorks() {
   try {
     const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return !!gl;
   } catch { return false; }
 }
 

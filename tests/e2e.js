@@ -13,8 +13,17 @@ async function until(fn, ms = 8000, what = 'condition') {
   for (;;) { const v = await fn(); if (v) return v; if (performance.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`); await sleep(50); }
 }
 // wait up to N animation frames (headless Edge can throttle frames to ~1/s, so time-based waits on the sim are flaky)
-async function untilFrames(fn, frames, what) {
-  for (let i = 0; i < frames; i++) { const v = fn(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); }
+// Also capped at 120 s of page time: a stalled sim must fail as a named step, not run
+// out the browser's whole time budget (which dumps the page with no result at all).
+async function untilFrames(fn, frames, what, maxMs = 120000) {
+  const t0 = performance.now();
+  for (let i = 0; i < frames; i++) {
+    const v = fn(); if (v) return v;
+    if (performance.now() - t0 > maxMs) throw new Error(`timed out after ${i} frames / ${Math.round(maxMs / 1000)} s waiting for ${what}`);
+    if (i && i % 100 === 0) console.log(`[E] (still waiting for ${what}: frame ${i}, ${Math.round((performance.now() - t0) / 1000)} s)`);
+    // wake on the next frame, or after 250 ms if headless Edge has stopped producing frames
+    await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 250); });
+  }
   throw new Error(`timed out after ${frames} frames waiting for ${what}`);
 }
 const $ = (s) => document.querySelector(s);
@@ -34,6 +43,10 @@ async function step(name, fn) {
 const go = async (path) => { location.hash = '#' + path; await sleep(300); };
 
 localStorage.clear();
+// Compile the physics engine (WASM) up front. Headless Edge's virtual clock does not wait
+// for off-thread WASM compiles, so if the first Test step had to wait for it the clock
+// could skip ahead to the end of the run's time budget and the page came back with no result.
+await (await import('../js/editor/physics.js')).loadRapier();
 await import('../js/main.js');
 const db = await import('../js/data/db.js');
 const P = await import('../js/data/projects.js');
@@ -55,7 +68,7 @@ await step('home: still picture without WebGL or with reduced motion', async () 
     if (lines < 5) throw new Error(`"You'll need" has ${lines} lines`);
     await sleep(1500);
     if ($('.hero-sim canvas')) throw new Error('a canvas appeared without WebGL');
-    if (!byText('.home-community h2', 'Built by the community') || $$('.home-community .card').length !== 3) throw new Error('community section');
+    if (!byText('.home-community h2', 'Built by the community') || $$('.home-community .robot').length !== 3) throw new Error('community section');
     return `${img.naturalWidth}px still, ${lines} parts lines`;
   } finally { HTMLCanvasElement.prototype.getContext = real; }
 });
@@ -67,16 +80,16 @@ await step('signup -> empty dashboard', async () => {
   if ($('.auth-card form').checkValidity()) throw new Error('form submits without the age/terms box ticked');
   inputs[3].checked = true;
   $('.auth-card form').requestSubmit();
-  await until(() => byText('h2', 'Your workshop is empty'), 8000, 'empty dashboard');
+  await until(() => byText('h2', 'Your bench is empty'), 8000, 'empty dashboard');
 });
 await step('community tab lists seeded builds + like', async () => {
   await go('/community');
-  await until(() => $$('.card').length >= 3, 8000, 'cards');
+  await until(() => $$('.robot').length >= 3, 8000, 'robots');
   await click('.like');
   await until(() => $('.like.on'), 3000, 'liked');
   const lb = $('.like.on');
   if (lb.getAttribute('aria-pressed') !== 'true' || !/^Unlike /.test(lb.getAttribute('aria-label') || '')) throw new Error(`like button name "${lb.getAttribute('aria-label')}", pressed ${lb.getAttribute('aria-pressed')}`);
-  return `${$$('.card').length} cards, like count ${$('.like.on').textContent.trim()}`;
+  return `${$$('.robot').length} robots, like count ${$('.like.on').textContent.trim()}`;
 });
 await step('new robot via dialog opens editor', async () => {
   await go('/dashboard');
@@ -226,14 +239,14 @@ await step('delete key removes selection', async () => {
 });
 await step('dashboard card: publish flow', async () => {
   await click('.ed-top button', 'My robots', { wait: 400 });
-  await until(() => $$('.card').length === 1, 5000, 'one card');
-  if (!$('.card img')) throw new Error('no thumbnail on card');
-  await click('.card button[title="More"]');
+  await until(() => $$('.robot').length === 1, 5000, 'one robot');
+  if (!$('.robot .print img')) throw new Error('no picture on the robot');
+  await click('.robot button[title="More"]');
   await click('.menu button', 'Publish');
   const input = await until(() => $('.modal input'));
   input.value = 'Rover X';
   await click('.modal .btn.primary', 'Publish');
-  await until(() => byText('.badge', 'Public'), 3000, 'public badge');
+  await until(() => byText('.robot .tape-label', 'Published'), 3000, 'Published label');
   return `${(await P.listCommunity()).length} community builds`;
 });
 let token;
@@ -249,7 +262,8 @@ await step('share link works logged out (read-only + Build your own)', async () 
 await step('second user forks a community build', async () => {
   await db.auth.signUp({ name: 'Bo', email: 'bo@example.com', password: 'password123' });
   await go('/community');
-  await click('.card button', 'Build your own', { wait: 400 });
+  $('.robot button[title="More"]').click();
+  await click('.menu button', 'Build your own', { wait: 400 });
   await until(() => $('.ed canvas') && $$('.olist > div').length > 0, 15000, 'forked editor');
   const mine = await P.listMine();
   if (mine.length !== 1 || !mine[0].forked_from) throw new Error('fork not created');
@@ -264,9 +278,10 @@ await step('RLS: other user cannot edit or delete', async () => {
 });
 await step('report a community build, then a moderator hides it', async () => {
   await go('/community');
-  const card = (await until(() => $$('.card').find((c) => c.querySelector('.flag')), 5000, 'card with report button'));
-  const title = card.querySelector('.title').textContent;
-  card.querySelector('.flag').click();
+  const card = await until(() => $$('.robot').find((r) => !/by you/.test(r.querySelector('.meta').textContent)), 5000, 'a robot by someone else');
+  const title = card.querySelector('.name').textContent;
+  card.querySelector('button[title="More"]').click();
+  await click('.menu button', 'Report this build');
   await until(() => $('.modal .report-form'), 3000, 'report dialog');
   $('.modal input[value="spam"]').click();
   $('.modal textarea').value = 'selling stuff';
@@ -391,6 +406,22 @@ await step('editor bar: steps reachable at 390px', async () => {
     if (bad.length) throw new Error(`out of reach: ${bad.map((b) => b.textContent.trim()).join(', ')}`);
     return `top bar ${Math.round(d.querySelector('.ed-top').getBoundingClientRect().height)}px tall`;
   } finally { f.remove(); }
+});
+await step('layout: long names stay on one line at 390px', async () => {
+  const row = await P.createProject({ title: 'W'.repeat(80) });
+  const f = document.createElement('iframe');
+  f.style.cssText = 'width:390px;height:800px;border:0;position:fixed;left:0;top:0;z-index:99';
+  f.src = '/tests/theme.html?t=light&route=/dashboard';
+  document.body.append(f);
+  try {
+    const name = await until(() => [...(f.contentDocument?.querySelectorAll('.robot .name') || [])].find((n) => n.textContent.startsWith('WWWW')), 20000, 'long-named robot');
+    if (!(name.scrollWidth > name.clientWidth)) throw new Error(`name not clipped: ${name.scrollWidth} <= ${name.clientWidth}`);
+    const line = name.closest('.robot-line');
+    if (!line || line.offsetHeight >= 40) throw new Error(`name row is ${line?.offsetHeight}px tall`);
+    const W = f.contentDocument.documentElement.clientWidth;
+    if (f.contentDocument.documentElement.scrollWidth > W) throw new Error('page scrolls sideways');
+    return `row ${line.offsetHeight}px`;
+  } finally { f.remove(); await P.deleteProject(row.id); }
 });
 await go('/dashboard');
 

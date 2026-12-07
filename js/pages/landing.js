@@ -40,7 +40,7 @@ export default function landing({ app }) {
 
   const community = h('section', { class: 'home-community', hidden: true },
     h('h2', null, 'Built by the community'),
-    h('div', { class: 'robot-row' }));
+    h('div', { class: 'bench' }));
 
   app.append(
     nav('/'),
@@ -72,8 +72,10 @@ async function loadCommunity(section) {
   let rows = [];
   try { rows = (await P.listCommunity()).slice(0, 3); } catch { return; }
   if (!rows.length) return;
-  section.querySelector('.robot-row').append(...rows.map((p) => h('a', { class: 'card robot', href: `#/view/${p.id}` },
-    h('div', { class: 'strip' }, p.thumbnail ? h('img', { src: p.thumbnail, alt: '', loading: 'lazy' }) : null),
-    h('div', { class: 'body' }, h('h3', null, p.title), p.author_name ? h('div', { class: 'muted' }, `by ${p.author_name}`) : null))));
+  section.querySelector('.bench').append(...rows.map((p) => h('article', { class: 'robot' },
+    h('a', { class: 'print', href: `#/view/${p.id}`, 'aria-label': `View ${p.title}` },
+      p.thumbnail ? h('img', { src: p.thumbnail, alt: '', loading: 'lazy' }) : h('span', { class: 'ph' })),
+    h('div', { class: 'robot-line' }, h('h3', { class: 'name', title: p.title }, p.title)),
+    h('div', { class: 'meta' }, `by ${p.author_name || 'a maker'}`))));
   section.hidden = false;
 }

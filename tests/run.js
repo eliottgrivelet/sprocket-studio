@@ -1149,6 +1149,21 @@ await test('ui: no emoji or decorative symbols in UI source', async () => {
   return `${files.length} files clean`;
 });
 
+await test('webgl: closing a 3D view, or probing for WebGL, frees its context', async () => {
+  // browsers keep ~16 live WebGL contexts and silently kill the oldest past that
+  const host = document.createElement('div'); host.style.cssText = 'width:200px;height:150px'; document.body.append(host);
+  const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+  const gl = view.renderer.getContext();
+  view.dispose(); host.remove();
+  eq(gl.isContextLost(), true, 'viewport context after dispose');
+  const { webglWorks } = await import('../js/pages/hero-sim.js');
+  const made = [];
+  const real = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (...a) { const c = real.apply(this, a); if (c && /webgl/.test(a[0])) made.push(c); return c; };
+  try { eq(webglWorks(), true); } finally { HTMLCanvasElement.prototype.getContext = real; }
+  eq(made.map((c) => c.isContextLost()), made.map(() => true), 'probe contexts');
+});
+
 // ---------------------------------------------------------------- report
 const pass = results.filter((r) => r.ok).length;
 out.innerHTML = `${pass}/${results.length} passed\n\n` + results.map((r) => `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> ${r.name}${r.detail ? `  —  ${String(r.detail).replace(/</g, '&lt;')}` : ''}`).join('\n');

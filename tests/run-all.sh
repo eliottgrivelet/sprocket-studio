@@ -16,19 +16,22 @@ fail=0
 for s in $SUITES; do
   IFS=: read -r page _ tag <<< "$s"
   run_page() {
-    "$BROWSER" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --user-data-dir="$PROFILE" \
+    "$BROWSER" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows --user-data-dir="$PROFILE" \
       --enable-logging=stderr --v=0 --virtual-time-budget=900000 --dump-dom "$BASE/tests/$page.html" 2>"$PROFILE/err.txt"
   }
   out=$(run_page)
   title=$(echo "$out" | grep -oE '<title>[^<]*' | sed 's/<title>//')
   note=''
-  # Headless Edge sometimes hands back the page before the suite finished (no "n/m" in the
-  # title, no failures logged). Run it once more and say so, rather than hide it.
-  if ! echo "$title" | grep -qE '[0-9]+/[0-9]+$'; then
-    first=$(grep -oE "\[$tag\] FAIL[^\"]*" "$PROFILE/err.txt" | sort -u | sed "s/^/   (first run) /")
-    [ -n "$first" ] && echo "$first"
-    out=$(run_page); title=$(echo "$out" | grep -oE '<title>[^<]*' | sed 's/<title>//'); note='  (retried: first run returned no result)'
-  fi
+  # Headless Edge sometimes stops producing animation frames once the simulator starts, and
+  # the page comes back before the suite finished (no "n/m" in the title). Try up to twice
+  # more and say so, with where each attempt stopped, rather than hide it.
+  tries=1
+  while ! echo "$title" | grep -qE '[0-9]+/[0-9]+$' && [ $tries -lt 3 ]; do
+    grep -oE "\[$tag\] FAIL[^\"]*" "$PROFILE/err.txt" | sort -u | sed "s/^/   (attempt $tries) /"
+    echo "   (attempt $tries stopped after: $(grep -oE "\[$tag\] [A-Z]+ [^\"]{0,90}" "$PROFILE/err.txt" | tail -1))"
+    out=$(run_page); title=$(echo "$out" | grep -oE '<title>[^<]*' | sed 's/<title>//'); tries=$((tries + 1))
+    note="  (attempt $tries: earlier attempts returned no result)"
+  done
   printf '%-10s %s%s\n' "$page" "$title" "$note"
   grep -oE "\[$tag\] FAIL[^\"]*" "$PROFILE/err.txt" | sed 's/^/   /' | sort -u
   # pass if the title is "<prefix> n/n" with equal counts
