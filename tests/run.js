@@ -2040,6 +2040,51 @@ void loop() { delay(100); }`;
     const { stickWords } = await import('../js/editor/editor.js');
     eq([stickWords(0, 0), stickWords(0.5, 0), stickWords(-0.25, 1), stickWords(0, -0.75)].join(' | '), 'centred | right 50% | left 25%, up 100% | down 75%');
   });
+  // ---- realistic surfaces
+  await test('surfaces: sheets look like their material (wood grain, brushed metal, carbon weave, clear acrylic)', () => {
+    const look = (m) => { const o = newObject('sheet', { id: 'S' }); applyChoice(o, 'material', m); const g = buildObject(o); let body; g.traverse((x) => { if (x.isMesh && !body) body = x.material; }); return body; };
+    const ply = look('plywood'), al = look('aluminium'), cf = look('carbon'), ac = look('acrylic');
+    const name = (t) => t?.image ? 'tex' : 'none';
+    if (ply.userData.surface !== 'plywood' || name(ply.map) !== 'tex') throw new Error(`plywood ${ply.userData.surface} map ${name(ply.map)}`);
+    if (!(al.metalness > 0.9 && al.roughnessMap)) throw new Error(`aluminium metalness ${al.metalness}, roughness map ${!!al.roughnessMap}`);
+    if (!(cf.clearcoat > 0.5 && cf.map)) throw new Error(`carbon clearcoat ${cf.clearcoat}`);
+    if (!(ac.transparent && ac.opacity < 0.7)) throw new Error(`acrylic opacity ${ac.opacity}`);
+    if (ply.map !== look('plywood').map) throw new Error('wood texture not shared between parts');
+    return 'plywood, aluminium, carbon, acrylic ok';
+  });
+  await test('surfaces: a printed box shows layer lines at real size (0.2 mm layers on a 6 cm box)', () => {
+    const g = buildObject(newObject('box', { id: 'X', params: { x: 0.06, y: 0.06, z: 0.06 } }));
+    const m = g.children[0];
+    if (m.material.userData.surface !== 'pla' || !m.material.bumpMap) throw new Error(`surface ${m.material.userData.surface}`);
+    const uv = m.geometry.getAttribute('uv'); let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < uv.count; i++) { lo = Math.min(lo, uv.getY(i)); hi = Math.max(hi, uv.getY(i)); }
+    const layers = (hi - lo) * m.material.bumpMap.repeat.y * 40;
+    if (!(Math.abs(layers - 300) < 5)) throw new Error(`${layers.toFixed(1)} layers across 6 cm, want 300`);
+    return `${layers.toFixed(0)} layers`;
+  });
+  await test('surfaces: boards look like circuit boards, motor cans like metal, tyres like rubber', () => {
+    const kinds = (type) => { const s = new Set(); buildObject(newObject(type, { id: 'Q' })).traverse((x) => { if (x.isMesh) s.add(x.material.userData.surface); }); return [...s]; };
+    const b = kinds('bmp280'), w = kinds('wheel'), n = kinds('nema17');
+    if (!b.includes('pcb')) throw new Error(`bmp280: ${b}`);
+    if (!w.includes('rubber')) throw new Error(`wheel: ${w}`);
+    if (!n.includes('metal_part')) throw new Error(`nema17: ${n}`);
+    return `bmp280 ${b} | wheel ${w} | nema17 ${n}`;
+  });
+  await test('surfaces: on weak devices parts keep their finish but skip the textures', async () => {
+    const { setSurfaceQuality, surfaceQuality } = await import('../js/editor/surfaces.js');
+    const was = surfaceQuality(); setSurfaceQuality('low');
+    try {
+      const o = newObject('sheet', { id: 'S' }); applyChoice(o, 'material', 'plywood');
+      const m = buildObject(o).children[0].material;
+      if (m.map || m.bumpMap || m.userData.surface !== 'plywood') throw new Error('textures on a weak device');
+    } finally { setSurfaceQuality(was); }
+  });
+  await test('surfaces: the 3D view lights parts with studio reflections', () => {
+    const host = document.getElementById('host');
+    const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+    const env = view.scene.environment; view.dispose();
+    if (!env) throw new Error('no environment map: metals reflect nothing');
+  });
   await test('library: data files stay under 300 KB, 75 KB gzipped', async () => {
     const files = ['index', 'builders', 'materials', ...LIBRARY_FILES];
     let raw = '';

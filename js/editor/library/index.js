@@ -101,6 +101,7 @@ function toDef(e) {
     type: e.id, label: e.label, group: e.group, category: categoryOf(e.group), library: true,
     icon: e.icon || BUILDER_ICON[e.kind], tags: typeof e.tags === 'string' ? e.tags.split(',').map((s) => s.trim()) : e.tags || [], tip: e.tip,
     color: e.color || MATERIALS[params.material || e.material]?.color || '#a1a1aa',
+    baseMaterial: e.material,
     params, paramSchema: schema, collider: e.collider || 'box',
     build: (o) => BUILDERS[e.kind](o.params, o.color),
     mass: e.mass,

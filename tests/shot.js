@@ -76,6 +76,27 @@ if (q.get('displays')) { // 16x2 LCD weather station + TM1637 stopwatch, running
   [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip tour')?.click();
   [...document.querySelectorAll('.modes button')].find((b) => b.textContent.includes(q.get('mode') || 'SIMULATE'))?.click();
 }
+if (q.get('materials')) { // one part in each common material, for judging surfaces
+  const { auth } = await import('../js/data/db.js');
+  const { newObject, applyChoice } = await import('../js/editor/catalog.js');
+  await auth.signUp({ name: 'Shot', email: `shot${Date.now()}@x.io`, password: 'password123' }).catch(() => {});
+  const p = (x, y, z) => ({ x, y, z });
+  const sheet = (id, m, x, z) => { const o = newObject('sheet', { id, position: p(x, 0.0015, z) }); applyChoice(o, 'material', m); return o; };
+  const objects = [
+    sheet('S1', 'aluminium', -0.17, -0.07), sheet('S2', 'plywood', 0, -0.07), sheet('S3', 'carbon', 0.17, -0.07),
+    sheet('S4', 'acrylic', -0.17, 0.06), sheet('S5', 'fibreglass', 0, 0.06), sheet('S6', 'steel', 0.17, 0.06),
+    newObject('extrusion', { id: 'E', position: p(0, 0.012, 0.16) }),
+    newObject('solid_wheel', { id: 'W1', position: p(-0.12, 0.04, 0.24) }), newObject('pneumatic_wheel', { id: 'W2', position: p(0.12, 0.05, 0.24) }),
+    newObject('nema17', { id: 'N', position: p(-0.06, 0.025, 0.25) }), newObject('motor_bo', { id: 'M', position: p(0.04, 0.012, 0.26) }),
+    newObject('arduino', { id: 'U', position: p(0, 0.006, -0.19) }), newObject('ball_bearing', { id: 'B', position: p(0.15, 0.005, -0.19) }),
+    newObject('box', { id: 'X', position: p(-0.15, 0.03, -0.19), params: { x: 0.06, y: 0.06, z: 0.06 } }),
+  ];
+  const row = await P.createProject({ title: 'Materials', content: { version: '1.1', objects } });
+  location.hash = `#/project/${row.id}`;
+  for (let i = 0; i < 100 && !document.querySelector('.ed canvas'); i++) await sleep(100);
+  await sleep(300);
+  [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip tour')?.click();
+}
 if (q.get('claw')) { // stepper + gripper demo
   const { auth } = await import('../js/data/db.js');
   const { newObject } = await import('../js/editor/catalog.js');
