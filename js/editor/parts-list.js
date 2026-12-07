@@ -70,6 +70,8 @@ export function partsListText(list, ts) {
 // ---- Tools and supplies: not parts of the robot, but what you need to build it.
 // Consumables (section 2 and 14 of the master list) and workshop tools (section 19).
 export const SUPPLIES = {
+  gear_grease: 'Gear grease', bearing_grease: 'Bearing grease', dry_lube: 'Dry PTFE lubricant', chain_lube: 'Chain lubricant', oiler: 'Precision oiler (light machine oil)',
+  thermal_paste: 'Thermal paste', silicone_casting: 'Silicone casting rubber (two-part)',
   threadlocker: 'Removable threadlocker (blue)', retaining_compound: 'Retaining compound', anti_seize: 'Anti-seize',
   superglue: 'Superglue (cyanoacrylate)', epoxy: 'Two-part epoxy', structural_tape: 'Structural tape',
   foam_tape: 'Double-sided foam tape', silicone_sealant: 'Silicone sealant', jumper_wires: 'Jumper wires',

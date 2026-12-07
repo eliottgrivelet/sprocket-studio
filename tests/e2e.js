@@ -161,8 +161,10 @@ await step('build screen: find a part', async () => {
   const box = $('.part-search');
   const type = (v) => { box.value = v; box.dispatchEvent(new Event('input', { bubbles: true })); };
   type('servo'); await sleep(100);
-  const names = $$('.parts-main .part').map((p) => p.textContent);
-  if (names.length < 2 || names.some((n) => !/servo/i.test(n))) throw new Error(`servo search: ${names.join(' | ')}`);
+  const names = $$('.parts-main .part .pl').map((p) => p.firstChild.textContent);
+  // parts named "servo" come first; parts only tagged servo (other names for it) may follow
+  const named = names.filter((n) => /servo/i.test(n)).length;
+  if (named < 2 || names.slice(0, named).some((n) => !/servo/i.test(n))) throw new Error(`servo search: ${names.join(' | ')}`);
   type('zzz'); await sleep(100);
   if ($$('.parts-main .part').length || !byText('.ed-left', 'No parts match')) throw new Error('no-match message missing');
   const before = $('.toolbar-float button[aria-pressed="true"][title^="Move"]');

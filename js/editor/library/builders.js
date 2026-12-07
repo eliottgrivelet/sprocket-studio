@@ -310,4 +310,4 @@ export const BUILDER_ICON = {
   tower: 'standoff', bobbin: 'damper', panel: 'guard', cover: 'guard', strip: 'strip', screw: 'screw', ubolt: 'screw', eyebolt: 'screw',
   nut: 'nut', washer: 'washer', standoff: 'standoff', insert: 'nut', pin: 'pin', clip: 'clip', rivet: 'pin', latch: 'hinge', clamp: 'bracket', magnet: 'magnet',
 };
-export { isMetal };
+export { isMetal, M, mat, metal, soft, box, cyl, ring, alongX, poly, circle, hexPrism, mmv };

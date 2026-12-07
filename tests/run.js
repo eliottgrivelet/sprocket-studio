@@ -1258,11 +1258,13 @@ await test('account button: first name and initial from any name', async () => {
     for (const t of ['box', 'wheel', 'motor_bo', 'servo', 'arduino', 'gear', 'plate']) if (CATALOG[t].library) throw new Error(`${t} overwritten`);
     if (dup.length) throw new Error(`duplicate labels: ${dup.join(', ')}`);
   });
-  await test('library: data files stay under 150 KB', async () => {
+  await test('library: data files stay under 300 KB, 60 KB gzipped', async () => {
     const files = ['index', 'builders', 'materials', ...LIBRARY_FILES];
-    let n = 0; for (const f of files) n += (await (await fetch(`../js/editor/library/${f}.js`)).text()).length;
-    if (n > 150 * 1024) throw new Error(`${Math.round(n / 1024)} KB`);
-    return `${Math.round(n / 1024)} KB`;
+    let raw = '';
+    for (const f of files) raw += await (await fetch(`../js/editor/library/${f}.js`)).text();
+    const gz = (await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).byteLength;
+    if (raw.length > 300 * 1024 || gz > 60 * 1024) throw new Error(`${Math.round(raw.length / 1024)} KB raw, ${Math.round(gz / 1024)} KB gzipped`);
+    return `${Math.round(raw.length / 1024)} KB raw, ${Math.round(gz / 1024)} KB gzipped`;
   });
   await test('library: existing parts sit in groups, and the working ones in Popular', () => {
     for (const t of ['motor_bo', 'servo', 'ultrasonic', 'arduino', 'led']) if (CATALOG[t].group !== 'popular' || !worksInTest(CATALOG[t])) throw new Error(t);

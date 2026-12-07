@@ -9,15 +9,29 @@
 //   dims      extra numeric paramSchema rows, e.g. [['x', 'Width'], ['t', 'Thickness', 'mm']]
 //   specs     (p) => [[field, value], ...] for the spec sheet; detail: short size text for the
 //             "Build it for real" list; needs: (p) => tool labels; supplies: SUPPLIES ids
-import { BUILDERS, BUILDER_ICON } from './builders.js';
+import { BUILDERS as BASE_BUILDERS, BUILDER_ICON as BASE_ICON } from './builders.js';
+import { MECH_BUILDERS, MECH_ICONS } from './builders-mech.js';
 import { MATERIALS, densityOf, materialChoices } from './materials.js';
 import { geoVolume } from '../printables.js';
 import structure from './structure.js';
 import fasteners from './fasteners.js';
+import shafts from './shafts.js';
+import drive from './drive.js';
+import linear from './linear.js';
+import motors from './motors.js';
+import wheels from './wheels.js';
+import arms from './arms.js';
+import fluids from './fluids.js';
+import enclosures from './enclosures.js';
+import vehicles from './vehicles.js';
+
+const BUILDERS = { ...BASE_BUILDERS, ...MECH_BUILDERS };
+const BUILDER_ICON = { ...BASE_ICON, ...MECH_ICONS };
+for (const k in MECH_BUILDERS) if (BASE_BUILDERS[k]) throw new Error(`builder "${k}" defined twice`);
 
 // Data files (besides index, builders, materials), for the size budget test
-export const LIBRARY_FILES = ['common', 'structure', 'fasteners'];
-const DATA = [...structure, ...fasteners];
+export const LIBRARY_FILES = ['common', 'builders-mech', 'structure', 'fasteners', 'shafts', 'drive', 'linear', 'motors', 'wheels', 'arms', 'fluids', 'enclosures', 'vehicles'];
+const DATA = [...structure, ...fasteners, ...shafts, ...drive, ...linear, ...motors, ...wheels, ...arms, ...fluids, ...enclosures, ...vehicles];
 
 export const LIBRARY_GROUPS = [
   { id: 'popular', label: 'Popular', category: 'mechanical' },
@@ -31,7 +45,7 @@ export const LIBRARY_GROUPS = [
   { id: 'arms', label: 'Arms and grippers', category: 'mechanical' },
   { id: 'fluids', label: 'Air and fluids', category: 'mechanical' },
   { id: 'enclosures', label: 'Enclosures and cooling', category: 'mechanical' },
-  { id: 'vehicles', label: 'Drones, boats and ROVs', category: 'mechanical' },
+  { id: 'vehicles', label: 'Drones, boats and special robots', category: 'mechanical' },
   { id: 'popular', label: 'Popular', category: 'electronics' },
   { id: 'controllers', label: 'Controllers and computers', category: 'electronics' },
   { id: 'sensors', label: 'Sensors', category: 'electronics' },
@@ -49,13 +63,13 @@ export function worksInTest(d) {
   return !!(d && (d.pins?.length || d.motor || d.controller || d.sensor || d.input || d.collider === 'wheel' || d.type === 'caster'));
 }
 
-const CHOICE_LABEL = { size: 'Size', length: 'Length', profile: 'Profile', kind: 'Type', material: 'Material', shape: 'Shape' };
+const CHOICE_LABEL = { size: 'Size', length: 'Length', profile: 'Profile', kind: 'Type', material: 'Material', shape: 'Shape', teeth: 'Teeth', bore: 'Bore', seal: 'Seal', form: 'Form', bores: 'Bores', ratio: 'Ratio', voltage: 'Voltage', travel: 'Travel', stroke: 'Stroke', rpm: 'Speed' };
 const volCache = new Map();
 function volumeOf(kind, p) {
   const k = kind + JSON.stringify(p);
   if (!volCache.has(k)) {
     let v = 0;
-    for (const m of BUILDERS[kind](p, '#888')) { m.traverse?.((x) => { if (x.isMesh) { v += geoVolume(x.geometry); x.geometry.dispose(); x.material.dispose(); } }); }
+    for (const m of BUILDERS[kind](p, '#888')) { m.traverse?.((x) => { if (x.isMesh) { v += geoVolume(x.geometry); if (!x.geometry.userData.shared) x.geometry.dispose(); x.material.dispose(); } }); }
     volCache.set(k, v);
   }
   return volCache.get(k);
@@ -77,7 +91,7 @@ function toDef(e) {
   const label = (key, value) => (e.opts?.[key] || []).find((c) => String(c[0]) === String(value))?.[1];
   return {
     type: e.id, label: e.label, group: e.group, category: categoryOf(e.group), library: true,
-    icon: e.icon || BUILDER_ICON[e.kind], tags: e.tags || [], tip: e.tip,
+    icon: e.icon || BUILDER_ICON[e.kind], tags: typeof e.tags === 'string' ? e.tags.split(',').map((s) => s.trim()) : e.tags || [], tip: e.tip,
     color: e.color || MATERIALS[params.material || e.material]?.color || '#a1a1aa',
     params, paramSchema: schema, collider: e.collider || 'box',
     build: (o) => BUILDERS[e.kind](o.params, o.color),
