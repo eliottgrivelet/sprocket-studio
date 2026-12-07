@@ -144,9 +144,9 @@ async function simulate(content, seconds, terrain) {
   const host = document.getElementById('host');
   const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
   for (const o of content.objects) view.add(o);
-  let serial = '', battle = null; const errors = [];
+  let serial = ''; const errors = [];
   const sim = new Simulation({ content, view, world: 'earth', terrain: terrain || content.settings.terrain,
-    onSerial: (t) => { serial += t; }, onError: (e) => errors.push(e.message), onBattle: (b) => { battle = b; } });
+    onSerial: (t) => { serial += t; }, onError: (e) => errors.push(e.message) });
   await sim.start();
   const start = sim.focusPoint().clone();
   const track = [];
@@ -155,7 +155,7 @@ async function simulate(content, seconds, terrain) {
   const bodies = new Set([...sim.parts.values()].map((p) => p.body.handle)).size;
   const joints = sim.bindings.length;
   sim.dispose(); view.dispose();
-  return { start, end, track, serial, errors, battle, bodies, joints };
+  return { start, end, track, serial, errors, bodies, joints };
 }
 const fmt = (v) => `(${v.x.toFixed(2)}, ${v.y.toFixed(3)}, ${v.z.toFixed(2)})`;
 
@@ -201,13 +201,6 @@ await test('example: line follower stays on the line', async () => {
   if (travelled < 2) throw new Error(`travelled only ${travelled.toFixed(2)} m`);
   if (worst > 0.12) throw new Error(`lost the line: max offset ${worst.toFixed(3)} m, path ${travelled.toFixed(2)} m, end ${fmt(r.end)}`);
   return `path ${travelled.toFixed(2)} m, max offset ${(worst * 100).toFixed(1)} cm`;
-});
-await test('example: battle bot fights the red bot', async () => {
-  const r = await simulate(EXAMPLES.battleBot().content, 25);
-  if (r.errors.length) throw new Error(r.errors.join('; '));
-  if (!r.battle) throw new Error('no battle state');
-  if (r.battle.result !== 'win') throw new Error(`example should win: ${JSON.stringify(r.battle)}`);
-  return JSON.stringify({ you: Math.round(r.battle.player), enemy: Math.round(r.battle.enemy), result: r.battle.result });
 });
 await test('example: blocks demo button lights LED', async () => {
   const c = EXAMPLES.blocksDemo().content;
@@ -429,7 +422,7 @@ async function runSim(content, seconds, each) {
   for (const o of content.objects) view.add(o);
   let serial = '';
   const errors = [];
-  const sim = new Simulation({ content, view, world: 'earth', terrain: content.settings.terrain || 'flat', onBattle: () => {}, onSerial: (t) => { serial += t; }, onError: (e) => errors.push(e.message) });
+  const sim = new Simulation({ content, view, world: 'earth', terrain: content.settings.terrain || 'flat', onSerial: (t) => { serial += t; }, onError: (e) => errors.push(e.message) });
   await sim.start();
   for (let i = 0; i < seconds * 60; i++) { sim.update(1 / 60); each?.(sim, i / 60); }
   const out = { sim, serial, errors };
@@ -853,26 +846,6 @@ void loop() { sensors_event_t a, g, t; mpu.getEvent(&a, &g, &t); Serial.println(
   return `gyro z ${gz} rad/s, turntable ${spin.toFixed(2)} rad/s`;
 });
 
-await test('flipper: launches the block on its plate, not the one beside it', async () => {
-  const P = (x, y, z) => ({ x, y, z });
-  const content = { objects: [
-    newObject('arduino', { id: 'U', position: P(-0.15, 0.2, 0), fixed: true }),
-    newObject('weapon_flipper', { id: 'F', position: P(0, 0.0001, 0), fixed: true }),
-    newObject('box', { id: 'ON', position: P(0, 0.034, 0.035), params: { x: 0.03, y: 0.03, z: 0.03 } }),
-    newObject('box', { id: 'OFF', position: P(0.15, 0.015, 0.03), params: { x: 0.03, y: 0.03, z: 0.03 } }),
-  ], electronics: { controller: 'U', connections: { F: { FIRE: 7 } },
-    code: `void setup() { pinMode(7, OUTPUT); delay(500); digitalWrite(7, HIGH); delay(300); digitalWrite(7, LOW); } void loop() { delay(1000); }` } };
-  let maxOn = 0, maxOff = 0;
-  const r = await runSim(content, 1.4, (sim) => {
-    maxOn = Math.max(maxOn, sim.parts.get('ON').body.translation().y);
-    maxOff = Math.max(maxOff, sim.parts.get('OFF').body.translation().y);
-  });
-  r.done();
-  if (r.errors.length) throw new Error(r.errors.join('; '));
-  if (maxOn < 0.12 || maxOff > 0.03) throw new Error(`on-plate peak ${(maxOn * 1000).toFixed(0)} mm, other ${(maxOff * 1000).toFixed(0)} mm`);
-  return `launched to ${(maxOn * 1000).toFixed(0)} mm; neighbour stayed at ${(maxOff * 1000).toFixed(0)} mm`;
-});
-
 await test('Blockly: NeoPixel and gyro blocks generate code that runs', async () => {
   const content = { objects: [newObject('arduino', { id: 'U' }), newObject('neopixel', { id: 'N', params: { count: 5 } }), newObject('imu', { id: 'I' })],
     electronics: { controller: 'U', codeMode: 'blocks', connections: { N: { DIN: 6 }, I: { SDA: 18, SCL: 19 } },
@@ -927,11 +900,11 @@ void loop() { if (irrecv.decode(&results)) { Serial.println(results.value, HEX);
   return `new API "${r.serial.trim()}", classic ${lines.join(' ')}`;
 });
 
-await test('Blockly: remote button + flamethrower blocks', async () => {
-  const content = { objects: [newObject('arduino', { id: 'U' }), newObject('ir_receiver', { id: 'R' }), newObject('weapon_flame', { id: 'F' })],
-    electronics: { controller: 'U', codeMode: 'blocks', connections: { R: { OUT: 2 }, F: { FIRE: 7 } },
+await test('Blockly: remote button block', async () => {
+  const content = { objects: [newObject('arduino', { id: 'U' }), newObject('ir_receiver', { id: 'R' }), newObject('led', { id: 'F' })],
+    electronics: { controller: 'U', codeMode: 'blocks', connections: { R: { OUT: 2 }, F: { SIG: 7 } },
       blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', x: 10, y: 10, inputs: { LOOP: { block: {
-        type: 'controls_if', inputs: { IF0: { block: { type: 'ir_pressed', fields: { K: '0x1C' } } }, DO0: { block: { type: 'weapon_flame', fields: { C: 'F', S: 'HIGH' } } } } } } } }] } } } };
+        type: 'controls_if', inputs: { IF0: { block: { type: 'ir_pressed', fields: { K: '0x1C' } } }, DO0: { block: { type: 'led_set', fields: { C: 'F', S: 'HIGH' } } } } } } } }] } } } };
   ensureElectronics(content);
   const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
   const { mountBlocks } = await import('../js/editor/blocks.js');
@@ -941,34 +914,13 @@ await test('Blockly: remote button + flamethrower blocks', async () => {
   if (e) throw new Error(`${e.message}\n${code}`);
   const r = benchRig(content.objects.slice(1), content.electronics.connections, code);
   r.run(100);
-  if (r.hw.values.get(7)) throw new Error('flame on before OK was pressed');
+  if (r.hw.values.get(7)) throw new Error('LED on before OK was pressed');
   r.hw.irSend(0x18); r.run(60);
-  if (r.hw.values.get(7)) throw new Error('flame on after the wrong button');
+  if (r.hw.values.get(7)) throw new Error('LED on after the wrong button');
   r.hw.irSend(0x1C); r.run(60);
   if (r.sk.error) throw r.sk.error;
-  if (r.hw.values.get(7) !== 255) throw new Error(`OK did not light the flamethrower\n${code}`);
+  if (r.hw.values.get(7) !== 255) throw new Error(`OK did not light the LED\n${code}`);
   return 'OK button -> digitalWrite(7, HIGH)';
-});
-
-await test('flamethrower: burns the opponent in front, not behind', async () => {
-  const P = (x, y, z) => ({ x, y, z });
-  const content = { settings: { terrain: 'arena' }, objects: [
-    newObject('arduino', { id: 'U', position: P(-0.06, 0.2, -0.4), fixed: true }),
-    newObject('weapon_flame', { id: 'F', position: P(0, 0.05, -0.4), fixed: true }),
-  ], electronics: { controller: 'U', connections: { F: { FIRE: 7 } }, code: 'void setup() { pinMode(7, OUTPUT); digitalWrite(7, HIGH); } void loop() { delay(100); }' } };
-  const place = (sim, z) => { sim.opp.body.setTranslation({ x: 0, y: 0.06, z }, true); sim.opp.body.setLinvel({ x: 0, y: 0, z: 0 }, true); };
-  let hpFront = null, hpBehind = null;
-  const r = await runSim(content, 2, (sim, t) => {
-    if (!sim.opp) return;
-    if (t < 1) { place(sim, -0.4 + 0.12); hpFront = sim.opp.hp; }
-    else { if (hpBehind == null) { sim.opp.hp = 100; } place(sim, -0.4 - 0.25); hpBehind = sim.opp.hp; }
-  });
-  const flameShown = r.sim.parts.get('F').group.getObjectByName('flame').visible;
-  r.done();
-  if (r.errors.length) throw new Error(r.errors.join('; '));
-  if (!flameShown) throw new Error('flame not visible');
-  if (!(hpFront < 90) || !(hpBehind > 99)) throw new Error(`hp in front ${hpFront}, behind ${hpBehind}`);
-  return `opponent hp in front -> ${hpFront.toFixed(0)}, behind stays ${hpBehind.toFixed(0)}`;
 });
 
 // ---------------------------------------------------------------- error reporting
@@ -1019,6 +971,211 @@ await test('dialogs: labelled, focus starts inside, Tab wraps, Escape returns fo
   opener.remove(); tile.remove();
   eq([clicks, tile.tabIndex, tile.getAttribute('role')], [2, 0, 'button']);
   return 'role=dialog, focus trapped and restored; Enter/Space press tiles';
+});
+
+await test('contrast: every text/background token pair passes AA in both themes', async () => {
+  const css = await (await fetch('../css/app.css')).text();
+  const block = (sel) => {
+    const i = css.indexOf(sel + ' {'); if (i < 0) throw new Error(`no ${sel} block`);
+    const body = css.slice(i, css.indexOf('}', i));
+    return Object.fromEntries([...body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1], m[2]]));
+  };
+  const dark = block(':root'), light = { ...dark, ...block(':root[data-theme="light"]') };
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const AA = [['ink', 'paper'], ['ink', 'paper-2'], ['muted', 'paper'], ['muted', 'paper-2'], ['tape-ink', 'tape'], ['mat-text', 'mat'], ['wire', 'paper'], ['ok', 'paper'], ['link', 'paper']];
+  const failures = [];
+  for (const [name, t] of [['dark', dark], ['light', light]]) {
+    for (const [fg, bg] of AA) {
+      if (!t[fg] || !t[bg]) { failures.push(`${name} missing --${!t[fg] ? fg : bg}`); continue; }
+      const r = ratio(t[fg], t[bg]); if (r < 4.5) failures.push(`${name} ${fg}/${bg} ${r.toFixed(2)}`);
+    }
+    if (t.tape && t.mat && ratio(t.tape, t.mat) < 3) failures.push(`${name} tape/mat ${ratio(t.tape, t.mat).toFixed(2)}`);
+    // keyboard focus ring (WCAG 2.4.11): at least 3:1 against the page
+    for (const bg of ['paper', 'paper-2', 'raised']) {
+      if (!t.focus) { failures.push(`${name} missing --focus`); break; }
+      if (t[bg] && ratio(t.focus, t[bg]) < 3) failures.push(`${name} focus/${bg} ${ratio(t.focus, t[bg]).toFixed(2)}`);
+    }
+  }
+  eq(failures, []);
+  return '9 text pairs, tape on mat and the focus ring, light and dark';
+});
+
+await test('migrate: old weapon parts become boxes', async () => {
+  const { migrateContent } = await import('../js/editor/migrate.js');
+  const P = (x, y, z) => ({ x, y, z });
+  const content = {
+    settings: { world: 'earth', terrain: 'arena', gridVisible: true },
+    objects: [
+      { id: 'S', type: 'weapon_spinner', name: 'Blade', color: '#e2e8f0', position: P(0, 0.06, 0.045), rotation: P(0, 0, 0), params: { r: 0.045 }, attach: { to: 'M' } },
+      { id: 'C', type: 'weapon_cannon', name: 'Cannon', color: '#64748b', position: P(0.1, 0.02, 0), rotation: P(0, 0, 0), params: {} },
+      newObject('motor_bo', { id: 'M', name: 'Left motor' }),
+    ],
+    electronics: { controller: null, connections: { S: { SPIN: 5 }, C: { FIRE: 7 }, M: { IN1: 3, IN2: 4 } },
+      blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', inputs: { LOOP: { block: {
+        type: 'weapon_spin', fields: { C: 'S' }, next: { block: { type: 'weapon_fire', fields: { C: 'C' }, next: { block: { type: 'time_wait', id: 'W' } } } } } } } }] } } },
+  };
+  const motor = JSON.stringify(content.objects[2]);
+  const out = migrateContent(content);
+  const [s, c, m] = out.objects;
+  eq([s.type, s.name, s.color, s.position, s.params, 'attach' in s], ['box', 'Blade', '#e2e8f0', P(0, 0.06, 0.045), { x: 0.09, y: 0.025, z: 0.09 }, false]);
+  eq(s.mass, 0.08, 'a migrated part keeps its old weight');
+  eq([c.type, c.params, c.mass], ['box', { x: 0.03, y: 0.03, z: 0.075 }, 0.05]);
+  const odd = migrateContent({ objects: [{ id: 'Q', type: 'no_such_part', name: 'Q', position: P(0, 0, 0), rotation: P(0, 0, 0), params: {} }] }).objects[0];
+  eq([odd.type, odd.params, odd.mass ?? null], ['box', { x: 0.04, y: 0.04, z: 0.04 }, null], 'an unknown type falls back to a 4 cm box');
+  eq(JSON.stringify(m), motor, 'motor untouched');
+  eq(out.settings.terrain, 'flat');
+  eq(Object.keys(out.electronics.connections), ['M']);
+  eq(out.electronics.blocks.blocks.blocks[0].inputs.LOOP.block, { type: 'time_wait', id: 'W' }, 'weapon blocks spliced out');
+  const once = JSON.stringify(out);
+  eq(JSON.stringify(migrateContent(JSON.parse(once))), once, 'idempotent');
+});
+
+await test('catalog: no weapons', async () => {
+  const { CATALOG, CATEGORIES } = await import('../js/editor/catalog.js');
+  eq(Object.keys(CATALOG).filter((k) => k.startsWith('weapon')), []);
+  eq(CATEGORIES.map((c) => c.id).includes('weapons'), false);
+  eq(Object.keys(EXAMPLES), ['lineFollower', 'avoider', 'blocksDemo']);
+});
+
+await test('parts list: line follower', async () => {
+  const { partsList, partsListText } = await import('../js/editor/parts-list.js');
+  const list = partsList(EXAMPLES.lineFollower().content);
+  eq(list.buy.map((r) => `${r.count} × ${r.label}${r.detail ? ', ' + r.detail : ''}`),
+    ['2 × Gear motor', '2 × Wheel, 66 mm', '1 × Ball caster', '2 × IR line sensor', '1 × Arduino Uno', '1 × Battery pack']);
+  eq(list.make, [{ name: 'Chassis', dims: '120 × 6 × 140 mm' }]);
+  const text = partsListText(list);
+  if (!text.startsWith('2 × Gear motor\n2 × Wheel, 66 mm\n')) throw new Error(text);
+  if (!/Parts to 3D print or cut\n  Chassis, 120 × 6 × 140 mm/.test(text)) throw new Error(text);
+  return text.split('\n').length + ' lines';
+});
+
+await test('parts list: empty and shapes-only robots', async () => {
+  const { partsList, partsListText } = await import('../js/editor/parts-list.js');
+  const empty = partsList({ objects: [] });
+  eq(empty, { buy: [], make: [] });
+  eq(partsListText(empty), 'Nothing to buy yet.');
+  const shapes = partsList({ objects: [newObject('box', { params: { x: 0.1, y: 0.02, z: 0.05 } })] });
+  eq(shapes, { buy: [], make: [{ name: 'Box', dims: '100 × 20 × 50 mm' }] });
+  if (!partsListText(shapes).includes('Parts to 3D print or cut')) throw new Error(partsListText(shapes));
+  const old = partsList({ objects: [{ id: 'x', type: 'weapon_cannon', name: 'Cannon', position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, params: {} }] });
+  eq(old.make, [{ name: 'Cannon', dims: '30 × 30 × 75 mm' }], 'old weapon parts are listed as boxes their old size');
+});
+
+await test('steps: ticks follow the robot', async () => {
+  const { stepStatus } = await import('../js/editor/steps.js');
+  const empty = { objects: [] }; ensureElectronics(empty);
+  eq(stepStatus(empty, { codeSource: '' }), { build: false, wire: false, code: false });
+  eq(stepStatus(empty, { codeSource: SKETCHES.blank.code }).code, false, 'the blank template is not "code done"');
+  const lf = () => { const c = EXAMPLES.lineFollower().content; ensureElectronics(c); return c; };
+  const c = lf();
+  eq(stepStatus(c, { codeSource: c.electronics.code }), { build: true, wire: true, code: true });
+  const noAttach = lf(); for (const o of noAttach.objects) delete o.attach;
+  eq(stepStatus(noAttach, { codeSource: noAttach.electronics.code }).build, false);
+  const unwired = lf(); delete unwired.electronics.connections.lf_irl;
+  if (validate(unwired).ok) throw new Error('validate should flag the unwired sensor');
+  eq(stepStatus(unwired, { codeSource: unwired.electronics.code }).wire, false);
+  eq(stepStatus(c, { codeSource: 'void loop( {' }).code, false);
+});
+
+await test('steps: an untouched Blocks program does not tick Code', async () => {
+  const { stepStatus } = await import('../js/editor/steps.js');
+  const c = EXAMPLES.lineFollower().content; ensureElectronics(c);
+  // what the Blocks tab generates for its starter "program" block on a wired robot
+  const starter = '// Generated from blocks. Switch to the C++ tab to edit by hand.\n\nvoid setup() {\n  Serial.begin(9600);\n  pinMode(5, OUTPUT); // Left motor IN1\n  pinMode(A0, INPUT); // Left IR\n\n}\n\nvoid loop() {\n\n}\n';
+  eq(stepStatus(c, { codeSource: starter }).code, false, 'starter blocks');
+  eq(stepStatus(c, { codeSource: 'void setup() {\n  Serial.begin(9600);\n}\n\nvoid loop() {\n  // nothing yet\n}\n' }).code, false, 'comment only');
+  eq(stepStatus(c, { codeSource: 'void setup() {\n  Serial.begin(9600);\n}\nvoid loop() {\n  digitalWrite(13, HIGH);\n}\n' }).code, true, 'one real line');
+  eq(stepStatus(c, { codeSource: 'void setup() {\n  Serial.begin(9600);\n  Serial.println("hi");\n}\nvoid loop() {}\n' }).code, true, 'setup does something');
+});
+
+await test('popup menu: keyboard opens into it, arrows move, Escape returns focus', async () => {
+  const { popupMenu } = await import('../js/ui/dom.js');
+  const anchor = document.createElement('button'); anchor.textContent = 'Open'; document.body.append(anchor); anchor.focus();
+  let picked = '';
+  popupMenu(anchor, [{ label: 'One', onClick: () => { picked = 'one'; } }, 'sep', { label: 'Two', onClick: () => { picked = 'two'; } }]);
+  await new Promise((r) => setTimeout(r, 20));
+  const menu = document.querySelector('.menu');
+  eq([menu?.getAttribute('role'), [...menu.querySelectorAll('button')].map((b) => b.getAttribute('role')), anchor.getAttribute('aria-expanded')], ['menu', ['menuitem', 'menuitem'], 'true']);
+  if (document.activeElement?.textContent !== 'One') throw new Error(`focus on open: ${document.activeElement?.outerHTML.slice(0, 60)}`);
+  const key = (k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+  key('ArrowDown'); eq(document.activeElement.textContent, 'Two', 'ArrowDown');
+  key('ArrowDown'); eq(document.activeElement.textContent, 'One', 'ArrowDown wraps');
+  key('Escape');
+  if (document.querySelector('.menu')) throw new Error('Escape left the menu open');
+  if (document.activeElement !== anchor) throw new Error('Escape did not return focus to the button');
+  eq(anchor.getAttribute('aria-expanded'), 'false');
+  popupMenu(anchor, [{ label: 'One', onClick: () => { picked = 'one'; } }]);
+  await new Promise((r) => setTimeout(r, 20));
+  document.activeElement.click();
+  eq([picked, !!document.querySelector('.menu'), document.activeElement === anchor], ['one', false, true], 'click picks, closes, refocuses');
+  anchor.remove();
+});
+
+await test('modal: opening focus skips hidden fields', async () => {
+  const { modal, h } = await import('../js/ui/dom.js');
+  let close;
+  const p = modal((box, c) => { close = c; box.append(h('h2', null, 'Parts'), h('textarea', { hidden: true }), h('div', { class: 'foot' }, h('button', { class: 'btn' }, 'Copy list'), h('button', { class: 'btn primary' }, 'Done'))); });
+  await new Promise((r) => setTimeout(r, 80));
+  const f = document.activeElement;
+  close(null); await p;
+  eq(f?.textContent, 'Done', 'focused element');
+});
+
+await test('icons: every catalog icon exists', async () => {
+  const { icon } = await import('../js/ui/icons.js');
+  const { CATALOG } = await import('../js/editor/catalog.js');
+  const bad = Object.values(CATALOG).filter((d) => { try { return !(icon(d.icon) instanceof SVGElement); } catch { return true; } }).map((d) => `${d.type}:${d.icon}`);
+  eq(bad, []);
+  let threw = false; try { icon('no-such-icon'); } catch { threw = true; }
+  if (!threw) throw new Error('unknown icon name did not throw');
+  const s = icon('wheel'), l = icon('trash', { label: 'Delete' });
+  eq([s.getAttribute('aria-hidden'), l.getAttribute('role'), l.getAttribute('aria-label'), s.getAttribute('viewBox')], ['true', 'img', 'Delete', '0 0 20 20']);
+  return `${Object.keys(CATALOG).length} parts drawn`;
+});
+
+await test('ui: no emoji or decorative symbols in UI source', async () => {
+  const files = ['pages/landing.js', 'pages/auth.js', 'pages/dashboard.js', 'pages/editor-page.js', 'pages/share.js', 'pages/tutorials.js', 'pages/legal.js', 'pages/account.js', 'pages/moderation.js',
+    'ui/chrome.js', 'ui/dom.js', 'ui/theme.js', 'ui/tour.js', 'ui/report.js', 'ui/errors.js', 'editor/editor.js', 'editor/catalog.js', 'editor/blocks.js', 'editor/parts-search.js',
+    'editor/code-editor.js', 'editor/electronics.js', 'editor/importer.js', 'editor/parts-list.js', 'editor/steps.js', 'editor/migrate.js', 'editor/sketches.js'];
+  const ALLOWED = new Set([...'−≥≤≈×©™…—–·’“”‘']);
+  const BAD = /[\p{Extended_Pictographic}⁕-⁞℀-⯿]/gu;
+  const found = [];
+  for (const f of files) {
+    const src = (await (await fetch(`../js/${f}`)).text()).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+    for (const m of src.matchAll(BAD)) if (!ALLOWED.has(m[0])) found.push(`${f} ${m[0]}`);
+  }
+  eq([...new Set(found)], []);
+  return `${files.length} files clean`;
+});
+
+await test('webgl: closing a 3D view, or probing for WebGL, frees its context', async () => {
+  // browsers keep ~16 live WebGL contexts and silently kill the oldest past that
+  const host = document.createElement('div'); host.style.cssText = 'width:200px;height:150px'; document.body.append(host);
+  const view = new Viewport(host, { onSelect() {}, onTransformEnd() {} });
+  const gl = view.renderer.getContext();
+  view.dispose(); host.remove();
+  eq(gl.isContextLost(), true, 'viewport context after dispose');
+  const { webglWorks } = await import('../js/pages/hero-sim.js');
+  const made = [];
+  const real = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (...a) { const c = real.apply(this, a); if (c && /webgl/.test(a[0])) made.push(c); return c; };
+  try { eq(webglWorks(), true); } finally { HTMLCanvasElement.prototype.getContext = real; }
+  eq(made.map((c) => c.isContextLost()), made.map(() => true), 'probe contexts');
+});
+
+await test('home page asks for 3 community robots, not the whole list', async () => {
+  const src = await (await fetch('../js/pages/landing.js')).text();
+  if (!/listCommunity\(\{ limit: 3 \}\)/.test(src)) throw new Error('landing.js does not pass { limit: 3 }');
+  const local = await import('../js/data/projects-local.js');
+  const n = local.listCommunity().length;
+  if (n > 1) eq(local.listCommunity({ limit: 1 }).length, 1, 'local backend honours limit');
+});
+
+await test('account button: first name and initial from any name', async () => {
+  const { firstName, initialOf } = await import('../js/ui/chrome.js');
+  eq([firstName(' Ada Lovelace'), firstName(''), firstName(undefined), firstName('Bo')], ['Ada', 'maker', 'maker', 'Bo']);
+  eq([initialOf(' ada'), initialOf(''), initialOf('🤖 Robo'), initialOf('élodie')], ['A', 'M', '🤖', 'É']);
 });
 
 // ---------------------------------------------------------------- report

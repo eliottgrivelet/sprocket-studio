@@ -5,6 +5,7 @@
 //                the user drops the downloaded file in
 //   MakerWorld   no public API and downloads need a Bambu login (same approach)
 import { h, clear, modal } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
 import * as TV from '../data/thingiverse.js';
 
 const kb = (n) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
@@ -50,7 +51,7 @@ export function openPartsSearch({ onImport, site = lastSite, initialThing = null
     const tabs = h('div', { class: 'cat-tabs tv-sites' });
     const body = h('div', { class: 'tv-body' });
     box.append(h('div', { class: 'tv-head' }, h('h2', null, 'Find parts online'),
-      h('button', { class: 'btn sm ghost', title: 'Close', onclick: () => close(null) }, '✕')), tabs, body);
+      h('button', { class: 'btn sm ghost', title: 'Close', 'aria-label': 'Close', onclick: () => close(null) }, icon('cross'))), tabs, body);
     const msg = (text, cls = 'tiny') => h('div', { class: cls, style: { padding: '18px 4px' } }, text);
 
     function setSite(id, thingId = null) {
@@ -86,8 +87,8 @@ export function openPartsSearch({ onImport, site = lastSite, initialThing = null
       const [a, b, c] = X.steps;
       body.append(
         modelId && X.model ? h('div', { class: 'row', style: { marginBottom: '10px' } },
-          h('button', { class: 'btn primary', onclick: () => open(X.model(modelId)) }, `Open this model on ${S.label} ↗`)) : null,
-        h('div', { class: 'row' }, q, h('button', { class: modelId ? 'btn' : 'btn primary', onclick: go }, `Open on ${S.label} ↗`)),
+          h('button', { class: 'btn primary', onclick: () => open(X.model(modelId)) }, `Open this model on ${S.label}`, icon('external', { size: 14 }))) : null,
+        h('div', { class: 'row' }, q, h('button', { class: modelId ? 'btn' : 'btn primary', onclick: go }, `Open on ${S.label}`, icon('external', { size: 14 }))),
         h('div', { class: 'tv-note' }, h('b', null, `${S.label} opens in a new tab. `), X.why, a, h('b', null, b), c),
         h('div', { class: 'tiny' }, 'Tip: Thingiverse can be searched right here, and its files import in one click.'));
       setTimeout(() => q.focus(), 30);
@@ -134,15 +135,15 @@ export function openPartsSearch({ onImport, site = lastSite, initialThing = null
           if (!r.hits.length) { results.append(msg(`Nothing found for “${term}”.`)); return; }
           const grid = h('div', { class: 'tv-grid' }, ...r.hits.map((t) =>
             h('button', { class: 'tv-card', onclick: () => showThing(t.id) },
-              t.thumbnail ? h('img', { src: t.thumbnail, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onerror: (e) => e.target.replaceWith(h('div', { class: 'tv-noimg' }, '⬢')) }) : h('div', { class: 'tv-noimg' }, '⬢'),
+              t.thumbnail ? h('img', { src: t.thumbnail, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onerror: (e) => e.target.replaceWith(h('div', { class: 'tv-noimg' }, icon('mesh', { size: 28 }))) }) : h('div', { class: 'tv-noimg' }, icon('mesh', { size: 28 })),
               h('div', { class: 'tv-name' }, t.name),
-              h('div', { class: 'tiny' }, `${t.author} · ♥ ${t.likes}`))));
+              h('div', { class: 'tiny' }, `${t.author}, ${t.likes} likes`))));
           const pages = Math.ceil(r.total / 24);
           results.append(...[h('div', { class: 'tiny', style: { margin: '0 0 8px' } }, `${r.total.toLocaleString()}${r.more ? "+" : ""} results`), grid,
             pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '10px' } },
-              h('button', { class: 'btn sm', disabled: page <= 1, onclick: () => doSearch(page - 1) }, '← Prev'),
+              h('button', { class: 'btn sm', disabled: page <= 1, onclick: () => doSearch(page - 1) }, icon('back'), 'Previous'),
               h('span', { class: 'tiny' }, `Page ${page} of ${pages}`),
-              h('button', { class: 'btn sm', disabled: page >= pages, onclick: () => doSearch(page + 1) }, 'Next →')) : null].filter(Boolean));
+              h('button', { class: 'btn sm', disabled: page >= pages, onclick: () => doSearch(page + 1) }, 'Next', icon('forward'))) : null].filter(Boolean));
         } catch (e) {
           if (forSite !== site) return;
           if (e.code === 'not_configured') return showConnect();
@@ -161,7 +162,7 @@ export function openPartsSearch({ onImport, site = lastSite, initialThing = null
       clear(body); body.append(msg('Loading files…'));
       let t;
       try { t = await S.api.thing(id); }
-      catch (e) { clear(body); body.append(msg(e.message, 'error-text'), h('button', { class: 'btn sm', onclick: showSearch }, '← Back')); return; }
+      catch (e) { clear(body); body.append(msg(e.message, 'error-text'), h('button', { class: 'btn sm', onclick: showSearch }, icon('back'), 'Back')); return; }
       clear(body);
       const files = t.files.filter((f) => f.printable);
       const status = h('div', { class: 'tiny' });
@@ -179,8 +180,8 @@ export function openPartsSearch({ onImport, site = lastSite, initialThing = null
         return h('div', { class: 'tv-file' }, h('span', { class: 'grow' }, f.name), h('span', { class: 'tiny' }, kb(f.size)), b);
       }));
       body.append(
-        h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: showSearch }, '← Results'),
-          h('a', { class: 'tiny', href: t.url, target: '_blank', rel: 'noopener', style: { marginLeft: 'auto' } }, `Open on ${S.label} ↗`)),
+        h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: showSearch }, icon('back'), 'Results'),
+          h('a', { class: 'tiny', href: t.url, target: '_blank', rel: 'noopener', style: { marginLeft: 'auto' } }, `Open on ${S.label}`, icon('external', { size: 14 }))),
         h('div', { class: 'tv-thing' },
           t.thumbnail ? h('img', { src: t.thumbnail, alt: '', referrerPolicy: 'no-referrer', onerror: (e) => e.target.remove() }) : null,
           h('div', null, h('h3', { style: { margin: '0 0 4px' } }, t.name), h('div', { class: 'tiny' }, `by ${t.author}`),

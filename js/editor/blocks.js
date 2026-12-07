@@ -28,15 +28,15 @@ const comps = (types) => () => {
   return list.length ? list.map((o) => [o.name, o.id]) : [['(add one first)', '']];
 };
 
-const COLORS = { robot: 168, sensors: 200, sound: 290, pins: 230, time: 40, serial: 330, weapons: 0 };
+const COLORS = { robot: 168, sensors: 200, sound: 290, pins: 230, time: 40, serial: 330 };
 
 function defineBlocks(B) {
   const def = (name, init) => { B.Blocks[name] = { init() { init.call(this); } }; };
 
   def('arduino_program', function () {
-    this.appendDummyInput().appendField('▶ when the robot starts');
+    this.appendDummyInput().appendField('when the robot starts');
     this.appendStatementInput('SETUP');
-    this.appendDummyInput().appendField('🔁 repeat forever');
+    this.appendDummyInput().appendField('repeat forever');
     this.appendStatementInput('LOOP');
     this.setColour(168); this.setDeletable(false); this.setTooltip('setup() runs once, loop() runs forever.');
   });
@@ -120,7 +120,7 @@ function defineBlocks(B) {
     this.setTooltip('Reads the MPU6050. Level on the ground: both tilts are 0.');
   });
   def('ir_pressed', function () {
-    this.appendDummyInput().appendField('remote button').appendField(new B.FieldDropdown([['▲', '0x18'], ['▼', '0x52'], ['◀', '0x08'], ['▶', '0x5A'], ['OK', '0x1C'],
+    this.appendDummyInput().appendField('remote button').appendField(new B.FieldDropdown([['up', '0x18'], ['down', '0x52'], ['left', '0x08'], ['right', '0x5A'], ['OK', '0x1C'],
       ['1', '0x45'], ['2', '0x46'], ['3', '0x47'], ['4', '0x44'], ['5', '0x40'], ['6', '0x43'], ['7', '0x07'], ['8', '0x15'], ['9', '0x09'], ['0', '0x19'], ['*', '0x16'], ['#', '0x0D']]), 'K').appendField('pressed');
     this.setOutput(true, 'Boolean'); this.setColour(COLORS.sensors);
     this.setTooltip('True once per press (and while held) of that button on the IR remote. Needs an IR receiver.');
@@ -136,19 +136,6 @@ function defineBlocks(B) {
   def('buzzer_stop', function () {
     this.appendDummyInput().appendField('silence').appendField(new B.FieldDropdown(comps(['buzzer'])), 'C');
     this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.sound);
-  });
-  def('weapon_fire', function () {
-    this.appendDummyInput().appendField('🔥 fire').appendField(new B.FieldDropdown(comps(['weapon_cannon', 'weapon_flipper'])), 'C');
-    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.weapons);
-  });
-  def('weapon_flame', function () {
-    this.appendDummyInput().appendField('♨ flamethrower').appendField(new B.FieldDropdown(comps(['weapon_flame'])), 'C')
-      .appendField(new B.FieldDropdown([['on', 'HIGH'], ['off', 'LOW']]), 'S');
-    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.weapons);
-  });
-  def('weapon_spin', function () {
-    this.appendValueInput('P').setCheck('Number').appendField('spin').appendField(new B.FieldDropdown(comps(['weapon_spinner'])), 'C').appendField('power %');
-    this.setInputsInline(true); this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.weapons);
   });
   def('time_wait', function () {
     this.appendValueInput('MS').setCheck('Number').appendField('wait');
@@ -212,11 +199,6 @@ const TOOLBOX = {
     { kind: 'category', name: 'Sound', colour: '290', contents: [
       { kind: 'block', type: 'buzzer_tone', inputs: { F: { shadow: { type: 'math_number', fields: { NUM: 440 } } } } },
       { kind: 'block', type: 'buzzer_stop' },
-    ] },
-    { kind: 'category', name: 'Weapons', colour: '0', contents: [
-      { kind: 'block', type: 'weapon_fire' },
-      { kind: 'block', type: 'weapon_flame' },
-      { kind: 'block', type: 'weapon_spin', inputs: { P: { shadow: { type: 'math_number', fields: { NUM: 100 } } } } },
     ] },
     { kind: 'category', name: 'Time', colour: '40', contents: [
       { kind: 'block', type: 'time_wait', inputs: { MS: { shadow: { type: 'math_number', fields: { NUM: 500 } } } } },
@@ -302,9 +284,6 @@ function makeGenerator(B) {
   };
   F.buzzer_tone = (b) => `tone(${need(b.getFieldValue('C'), 'SIG', b)}, ${val(b, 'F')});\n`;
   F.buzzer_stop = (b) => `noTone(${need(b.getFieldValue('C'), 'SIG', b)});\n`;
-  F.weapon_fire = (b) => { g.uses.add('fire'); return `fire(${need(b.getFieldValue('C'), 'FIRE', b)});\n`; };
-  F.weapon_spin = (b) => `analogWrite(${need(b.getFieldValue('C'), 'SPIN', b)}, constrain(${val(b, 'P', O.MUL)} * 255 / 100, 0, 255));\n`;
-  F.weapon_flame = (b) => `digitalWrite(${need(b.getFieldValue('C'), 'FIRE', b)}, ${b.getFieldValue('S')});\n`;
   F.time_wait = (b) => `delay(${val(b, 'MS')});\n`;
   F.time_millis = () => ['millis()', O.ATOMIC];
   F.pin_write = (b) => `digitalWrite(${val(b, 'PIN')}, ${b.getFieldValue('S')});\n`;
@@ -371,7 +350,7 @@ export function generate(B, gen, ws, content) {
   for (const top of ws.getTopBlocks(true)) if (top.type === 'arduino_program') gen.blockToCode(top);
   const conns = content.electronics?.connections || {};
   const objs = content.objects;
-  const out = ['// Generated from blocks. Switch to C++ Coding to edit by hand.'];
+  const out = ['// Generated from blocks. Switch to the C++ tab to edit by hand.'];
   if (gen.servos.size) out.push('#include <Servo.h>');
   if (gen.steppers.size) out.push('#include <Stepper.h>');
   if (gen.uses.has('oled')) out.push('#include <Wire.h>', '#include <Adafruit_GFX.h>', '#include <Adafruit_SSD1306.h>');
@@ -408,7 +387,6 @@ export function generate(B, gen, ws, content) {
     '  else { analogWrite(in1, 0); analogWrite(in2, -speed); }', '}');
   if (gen.uses.has('distance')) out.push('', 'long readDistanceCm(int trig, int echo) {', '  digitalWrite(trig, LOW);', '  delayMicroseconds(2);',
     '  digitalWrite(trig, HIGH);', '  delayMicroseconds(10);', '  digitalWrite(trig, LOW);', '  long us = pulseIn(echo, HIGH);', '  return us / 58;', '}');
-  if (gen.uses.has('fire')) out.push('', 'void fire(int pin) {', '  digitalWrite(pin, HIGH);', '  delay(60);', '  digitalWrite(pin, LOW);', '}');
   out.push('', 'void setup() {', '  Serial.begin(9600);');
   for (const o of objs) {
     const d = CATALOG[o.type];
@@ -444,15 +422,15 @@ export async function mountBlocks(host, { content, onChange, readOnly = false })
     return B.Theme.defineTheme(`sprocket-${getTheme()}`, {
       base: B.Themes.Classic,
       componentStyles: {
-        workspaceBackgroundColour: v('--bg'), toolboxBackgroundColour: v('--bg-2'), toolboxForegroundColour: v('--text'),
-        flyoutBackgroundColour: v('--panel'), flyoutForegroundColour: v('--text-2'), flyoutOpacity: 0.96,
-        scrollbarColour: v('--line-2'), insertionMarkerColour: v('--text'), insertionMarkerOpacity: 0.3,
+        workspaceBackgroundColour: v('--paper'), toolboxBackgroundColour: v('--paper-2'), toolboxForegroundColour: v('--ink'),
+        flyoutBackgroundColour: v('--raised'), flyoutForegroundColour: v('--muted'), flyoutOpacity: 0.96,
+        scrollbarColour: v('--line-2'), insertionMarkerColour: v('--ink'), insertionMarkerOpacity: 0.3,
       },
-      fontStyle: { family: 'Inter, sans-serif', size: 11 },
+      fontStyle: { family: 'Archivo, sans-serif', size: 11 },
     });
   };
   const ws = B.inject(host, { toolbox: TOOLBOX, theme: makeTheme(), renderer: 'zelos', trashcan: !readOnly, readOnly, media: BASE + 'media/', zoom: { controls: true, wheel: true, startScale: 0.75 },
-    grid: { spacing: 24, length: 2, colour: '#8a7a6a55', snap: true }, move: { scrollbars: true, drag: true, wheel: false } });
+    grid: { spacing: 24, length: 2, colour: '#7d958955', snap: true }, move: { scrollbars: true, drag: true, wheel: false } });
   const onTheme = () => ws.setTheme(makeTheme());
   window.addEventListener('themechange', onTheme);
   const gen = makeGenerator(B);

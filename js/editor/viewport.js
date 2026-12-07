@@ -218,6 +218,7 @@ export class Viewport {
     this.gizmo.dispose();
     this.orbit.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss(); // free the GPU context now: browsers cap how many stay alive
     this.renderer.domElement.remove();
   }
 }

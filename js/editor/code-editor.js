@@ -2,6 +2,7 @@
 // Tab indents, inline error line.
 
 import { h } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
 
 const KW = /\b(if|else|while|for|do|return|break|continue|switch|case|default|const|static|volatile|unsigned|signed|sizeof|true|false|HIGH|LOW|INPUT|OUTPUT|INPUT_PULLUP|LED_BUILTIN)\b/;
 const TY = /\b(void|int|long|short|float|double|char|bool|boolean|byte|word|String|Servo|u?int(8|16|32|64)_t|size_t)\b/;
@@ -76,7 +77,7 @@ export function codeEditor({ value = '', onChange, readOnly = false }) {
     setError(err) {
       errLine = err?.line ?? null;
       errBar.style.display = err ? 'block' : 'none';
-      errBar.textContent = err ? `⚠ ${err.message}` : '';
+      errBar.replaceChildren(...(err ? [icon('warning', { size: 14 }), ' ', err.line ? `Line ${err.line}: ${err.message}` : err.message] : []));
       render();
     },
   };

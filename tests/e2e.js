@@ -13,9 +13,18 @@ async function until(fn, ms = 8000, what = 'condition') {
   for (;;) { const v = await fn(); if (v) return v; if (performance.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`); await sleep(50); }
 }
 // wait up to N animation frames (headless Edge can throttle frames to ~1/s, so time-based waits on the sim are flaky)
-async function untilFrames(fn, frames, what) {
-  for (let i = 0; i < frames; i++) { const v = fn(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); }
-  throw new Error(`timed out after  frames waiting for `);
+// Also capped at 120 s of page time: a stalled sim must fail as a named step, not run
+// out the browser's whole time budget (which dumps the page with no result at all).
+async function untilFrames(fn, frames, what, maxMs = 120000) {
+  const t0 = performance.now();
+  for (let i = 0; i < frames; i++) {
+    const v = fn(); if (v) return v;
+    if (performance.now() - t0 > maxMs) throw new Error(`timed out after ${i} frames / ${Math.round(maxMs / 1000)} s waiting for ${what}`);
+    if (i && i % 100 === 0) console.log(`[E] (still waiting for ${what}: frame ${i}, ${Math.round((performance.now() - t0) / 1000)} s)`);
+    // wake on the next frame, or after 250 ms if headless Edge has stopped producing frames
+    await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 250); });
+  }
+  throw new Error(`timed out after ${frames} frames waiting for ${what}`);
 }
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -34,30 +43,53 @@ async function step(name, fn) {
 const go = async (path) => { location.hash = '#' + path; await sleep(300); };
 
 localStorage.clear();
+// Compile the physics engine (WASM) up front. Headless Edge's virtual clock does not wait
+// for off-thread WASM compiles, so if the first Test step had to wait for it the clock
+// could skip ahead to the end of the run's time budget and the page came back with no result.
+await (await import('../js/editor/physics.js')).loadRapier();
 await import('../js/main.js');
 const db = await import('../js/data/db.js');
 const P = await import('../js/data/projects.js');
 
 await step('landing renders + community seeded', async () => {
-  await until(() => $('h1')?.textContent.includes('Build a robot'), 8000, 'landing');
+  await until(() => $('h1')?.textContent.includes('Test your robot'), 8000, 'landing');
   await until(() => db.getState().seeded, 4000, 'seed');
   return `${(await P.listCommunity()).length} community builds`;
+});
+await step('home: still picture without WebGL or with reduced motion', async () => {
+  const real = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...a) { return /webgl/i.test(type) ? null : real.call(this, type, ...a); };
+  try {
+    await go('/tutorials'); await go('/');
+    const img = await until(() => { const i = $('.hero-sim img'); return i && i.complete && i.naturalWidth > 0 ? i : null; }, 8000, 'still picture');
+    if (img.offsetParent === null) throw new Error('still picture is hidden');
+    if ($('h1').textContent.trim() !== 'Test your robot before you build it.') throw new Error(`h1: ${$('h1').textContent}`);
+    const lines = $$('.parts-card li').length;
+    if (lines < 5) throw new Error(`"You'll need" has ${lines} lines`);
+    await sleep(1500);
+    if ($('.hero-sim canvas')) throw new Error('a canvas appeared without WebGL');
+    if (!byText('.home-community h2', 'Built by the community') || $$('.home-community .robot').length !== 3) throw new Error('community section');
+    return `${img.naturalWidth}px still, ${lines} parts lines`;
+  } finally { HTMLCanvasElement.prototype.getContext = real; }
 });
 await step('signup -> empty dashboard', async () => {
   await go('/signup');
   const inputs = await until(() => ($$('.auth-card input').length === 4 ? $$('.auth-card input') : null));
+  if (/null|undefined|\[object /.test($('.auth-card').textContent)) throw new Error(`stray text on the sign-up sheet: ${$('.auth-card').textContent.slice(0, 160)}`);
   [['Ada Builder'], ['ada@example.com'], ['password123']].forEach(([v], i) => { inputs[i].value = v; });
   if ($('.auth-card form').checkValidity()) throw new Error('form submits without the age/terms box ticked');
   inputs[3].checked = true;
   $('.auth-card form').requestSubmit();
-  await until(() => byText('h2', 'Your workshop is empty'), 8000, 'empty dashboard');
+  await until(() => byText('h2', 'Your bench is empty'), 8000, 'empty dashboard');
 });
 await step('community tab lists seeded builds + like', async () => {
   await go('/community');
-  await until(() => $$('.card').length >= 4, 8000, 'cards');
+  await until(() => $$('.robot').length >= 3, 8000, 'robots');
   await click('.like');
   await until(() => $('.like.on'), 3000, 'liked');
-  return `${$$('.card').length} cards, like count ${$('.like.on').textContent.trim()}`;
+  const lb = $('.like.on');
+  if (lb.getAttribute('aria-pressed') !== 'true' || !/^Unlike /.test(lb.getAttribute('aria-label') || '')) throw new Error(`like button name "${lb.getAttribute('aria-label')}", pressed ${lb.getAttribute('aria-pressed')}`);
+  return `${$$('.robot').length} robots, like count ${$('.like.on').textContent.trim()}`;
 });
 await step('new robot via dialog opens editor', async () => {
   await go('/dashboard');
@@ -101,6 +133,7 @@ await step('undo / redo boolean', async () => {
 });
 await step('wheel auto-attaches to motor', async () => {
   await click('.cat-tabs button', 'Mech');
+  { const tiles = $$('.parts .part'); const bare = tiles.filter((t) => !t.querySelector('svg.icon')).map((t) => t.textContent); if (!tiles.length || bare.length) throw new Error('part tiles without a drawn icon: ' + bare.join(', ')); }
   await click('.part', 'Gear motor');
   await click('.part', 'Wheel');
   await until(() => byText('.toast', 'Wheel attached'), 3000, 'attach toast');
@@ -119,20 +152,20 @@ await step('electronics: add Arduino + LED, auto-wire validates', async () => {
   await click('.cat-tabs button', 'Elec');
   await click('.part', 'Arduino Uno');
   await click('.part', 'LED');
-  await click('.modes button', 'WIRING');
+  await click('.modes button', 'Wire');
   await until(() => byText('button', 'Auto-wire'));
   await click('button', 'Auto-wire');
   await until(() => $('.check.ok'), 3000, 'wired ok');
   return $('.check').textContent;
 });
 await step('block coding loads + generates code', async () => {
-  await click('.modes button', 'CODE');
-  await click('.tabs button', 'Block Coding', { wait: 300 });
+  await click('.modes button', 'Code');
+  await click('.tabs button', 'Blocks', { wait: 300 });
   await until(() => $('.blocklySvg') && $('.gen-code')?.textContent.includes('void loop'), 15000, 'blockly + generated code');
   return $('.gen-code').textContent.split('\n').length + ' lines generated';
 });
 await step('C++ editor: type a sketch, live lint', async () => {
-  await click('.tabs button', 'C++ Coding', { wait: 300 });
+  await click('.tabs button', 'C++', { wait: 300 });
   const ta = await until(() => $('.code-stack textarea'));
   const pins = (await P.listMine())[0];
   ta.value = 'void setup(){ Serial.begin(9600); }\nvoid loop(){ Serial.println("hello"); delay(200) }';
@@ -145,7 +178,7 @@ await step('C++ editor: type a sketch, live lint', async () => {
   return err;
 });
 await step('simulate: serial output + pins', async () => {
-  await click('.modes button', 'SIMULATE', { wait: 300 });
+  await click('.modes button', 'Test', { wait: 300 });
   await untilFrames(() => $('.serial')?.textContent.includes('hello'), 900, 'serial hello').catch(async (e) => { throw new Error(`${e.message}; serial=${JSON.stringify($('.serial')?.textContent)} mode=${$('.modes .on, .modes button.active')?.textContent} toast=${$('.toast')?.textContent} vis=${document.visibilityState} rafPerSec=${await new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })} pins=${$$('.pins tr').length}`); });
   await until(() => $$('.pins tr').length >= 1, 3000, 'pin table');
   return $('.serial').textContent.slice(0, 80).replace(/\n/g, ' ⏎ ');
@@ -154,11 +187,12 @@ await step('terrain + world switch restarts sim', async () => {
   const [world, terrain] = $$('.ed-left select');
   world.value = 'moon'; world.dispatchEvent(new Event('change'));
   await until(() => $('.serial')?.textContent.includes('Moon'), 8000, 'moon restart');
-  terrain.value = 'arena'; terrain.dispatchEvent(new Event('change'));
-  await until(() => byText('.hp', 'RED BOT'), 8000, 'battle HUD');
+  terrain.value = 'obstacles'; terrain.dispatchEvent(new Event('change'));
+  await until(() => $('.serial')?.textContent.includes('obstacle room'), 8000, 'obstacle room restart');
+  if ($$('.ed-left select option').some((o) => o.value === 'arena')) throw new Error('battle arena still offered');
 });
 await step('back to build restores scene; autosave stored content + thumbnail', async () => {
-  await click('.modes button', 'BUILD', { wait: 300 });
+  await click('.modes button', 'Build', { wait: 300 });
   await until(() => $$('.olist > div').length >= 6, 3000, 'objects back');
   await sleep(1600);
   const row = await P.getProject((await P.listMine())[0].id);
@@ -168,7 +202,7 @@ await step('back to build restores scene; autosave stored content + thumbnail', 
 });
 await step('3D print tab: add gear, upload STL, change units, part STL export', async () => {
   const n0 = $$('.olist > div').length;
-  await click('.cat-tabs button', 'Print');
+  await click('.cat-tabs button', '3D print');
   await click('.part', 'Spur gear');
   await until(() => $$('.olist > div').length === n0 + 1, 3000, 'gear added');
   const teeth = $$('.ed-right .prop').find((p) => p.textContent.startsWith('Teeth'))?.querySelector('input');
@@ -204,15 +238,15 @@ await step('delete key removes selection', async () => {
   await until(() => $$('.olist > div').length === n - 1, 3000, 'deleted');
 });
 await step('dashboard card: publish flow', async () => {
-  await click('.ed-top button', 'Dashboard', { wait: 400 });
-  await until(() => $$('.card').length === 1, 5000, 'one card');
-  if (!$('.card img')) throw new Error('no thumbnail on card');
-  await click('.card button[title="More"]');
+  await click('.ed-top button', 'My robots', { wait: 400 });
+  await until(() => $$('.robot').length === 1, 5000, 'one robot');
+  if (!$('.robot .print img')) throw new Error('no picture on the robot');
+  await click('.robot button[title="More"]');
   await click('.menu button', 'Publish');
   const input = await until(() => $('.modal input'));
   input.value = 'Rover X';
   await click('.modal .btn.primary', 'Publish');
-  await until(() => byText('.badge', 'Public'), 3000, 'public badge');
+  await until(() => byText('.robot .tape-label', 'Published'), 3000, 'Published label');
   return `${(await P.listCommunity()).length} community builds`;
 });
 let token;
@@ -228,7 +262,8 @@ await step('share link works logged out (read-only + Build your own)', async () 
 await step('second user forks a community build', async () => {
   await db.auth.signUp({ name: 'Bo', email: 'bo@example.com', password: 'password123' });
   await go('/community');
-  await click('.card button', 'Build your own', { wait: 400 });
+  $('.robot button[title="More"]').click();
+  await click('.menu button', 'Build your own', { wait: 400 });
   await until(() => $('.ed canvas') && $$('.olist > div').length > 0, 15000, 'forked editor');
   const mine = await P.listMine();
   if (mine.length !== 1 || !mine[0].forked_from) throw new Error('fork not created');
@@ -243,9 +278,10 @@ await step('RLS: other user cannot edit or delete', async () => {
 });
 await step('report a community build, then a moderator hides it', async () => {
   await go('/community');
-  const card = (await until(() => $$('.card').find((c) => c.querySelector('.flag')), 5000, 'card with report button'));
-  const title = card.querySelector('.title').textContent;
-  card.querySelector('.flag').click();
+  const card = await until(() => $$('.robot').find((r) => !/by you/.test(r.querySelector('.meta').textContent)), 5000, 'a robot by someone else');
+  const title = card.querySelector('.name').textContent;
+  card.querySelector('button[title="More"]').click();
+  await click('.menu button', 'Report this build');
   await until(() => $('.modal .report-form'), 3000, 'report dialog');
   $('.modal input[value="spam"]').click();
   $('.modal textarea').value = 'selling stuff';
@@ -266,14 +302,14 @@ await step('report a community build, then a moderator hides it', async () => {
   const gone = !(await P.listCommunity()).some((p) => p.title === title);
   const id = db.table('projects').find((p) => p.title === title).id;
   await P.moderateProject(id, 'restore');
-  // starter robots: publishes the 4 examples once, with pictures; a second click adds nothing
+  // starter robots: publishes the 3 examples once, with pictures; a second click adds nothing
   await click('.panel-sec button', 'Publish the example robots');
-  await until(async () => (await P.listMine()).filter((p) => p.is_public).length >= 4, 20000, 'examples published');
+  await until(async () => (await P.listMine()).filter((p) => p.is_public).length >= 3, 20000, 'examples published');
   await sleep(300);
   await click('.panel-sec button', 'Publish the example robots');
   await sleep(1500);
   const mine = (await P.listMine()).filter((p) => p.is_public);
-  if (mine.length !== 4 || mine.some((p) => !p.thumbnail)) throw new Error(`${mine.length} published, thumbnails ${mine.filter((p) => p.thumbnail).length}`);
+  if (mine.length !== 3 || mine.some((p) => !p.thumbnail)) throw new Error(`${mine.length} published, thumbnails ${mine.filter((p) => p.thumbnail).length}`);
   for (const p of mine) await P.deleteProject(p.id);
   db.setTable('moderators', []); db.commit();
   if (!gone) throw new Error('still in community after hiding');
@@ -330,8 +366,68 @@ await step('new user: "Try an example robot" opens a working robot; tour stays d
   if ($('.tour')) throw new Error('tour showed again');
   return `${title}, ${$$('.olist > div').length} parts`;
 });
+await step('"Build it for real" lists parts and copies', async () => {
+  let copied = null;
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { copied = t; } } });
+  await click('.ed-top button', 'Build it for real');
+  const rows = await until(() => ($$('.modal .plist li').length ? $$('.modal .plist li') : null), 4000, 'parts list rows');
+  if (rows.length < 5) throw new Error(`only ${rows.length} rows`);
+  if (!byText('.modal button', 'Export STL')) throw new Error('no STL export in the dialog');
+  await click('.modal button', 'Copy list');
+  await until(() => byText('.toast', 'Parts list copied'), 3000, 'copied toast');
+  if (!copied?.includes('× Gear motor')) throw new Error(`copied: ${copied}`);
+  $('.modal-bg').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  return copied.split('\n')[0];
+});
+await step('editor bar: step ticks and labels', async () => {
+  const labels = $$('.modes button').map((b) => b.textContent.replace(/\d/g, '').trim());
+  if (labels.join(',') !== 'Build,Wire,Code,Test') throw new Error(labels.join(','));
+  const ticked = $$('.modes button .dot.done').length;
+  if (ticked !== 3) throw new Error(`example robot should tick Build, Wire and Code, got ${ticked}`);
+  return `${ticked} ticks`;
+});
+await step('editor bar: steps reachable at 390px', async () => {
+  const f = document.createElement('iframe');
+  f.style.cssText = 'width:390px;height:800px;border:0;position:fixed;left:0;top:0;z-index:99';
+  f.src = '/tests/theme.html?t=light&route=/editor';
+  document.body.append(f);
+  try {
+    const d = await until(() => (f.contentDocument?.querySelectorAll('.modes button').length === 4 ? f.contentDocument : null), 20000, 'narrow editor');
+    const want = [...d.querySelectorAll('.modes button')];
+    const real = [...d.querySelectorAll('.ed-top button')].find((b) => b.textContent.includes('Build it for real'));
+    if (!real) throw new Error('no "Build it for real" button at 390px');
+    const bad = [...want, real].filter((b) => {
+      const r = b.getBoundingClientRect();
+      if (r.width && r.left >= 0 && r.right <= 390) return false;
+      for (let p = b.parentElement; p; p = p.parentElement) if (p.scrollWidth > p.clientWidth && getComputedStyle(p).overflowX !== 'hidden') return false;
+      return true;
+    });
+    if (bad.length) throw new Error(`out of reach: ${bad.map((b) => b.textContent.trim()).join(', ')}`);
+    return `top bar ${Math.round(d.querySelector('.ed-top').getBoundingClientRect().height)}px tall`;
+  } finally { f.remove(); }
+});
+await step('layout: long names stay on one line at 390px', async () => {
+  const row = await P.createProject({ title: 'W'.repeat(80) });
+  const f = document.createElement('iframe');
+  f.style.cssText = 'width:390px;height:800px;border:0;position:fixed;left:0;top:0;z-index:99';
+  f.src = '/tests/theme.html?t=light&route=/dashboard';
+  document.body.append(f);
+  try {
+    const name = await until(() => [...(f.contentDocument?.querySelectorAll('.robot .name') || [])].find((n) => n.textContent.startsWith('WWWW')), 20000, 'long-named robot');
+    if (!(name.scrollWidth > name.clientWidth)) throw new Error(`name not clipped: ${name.scrollWidth} <= ${name.clientWidth}`);
+    const line = name.closest('.robot-line');
+    if (!line || line.offsetHeight >= 40) throw new Error(`name row is ${line?.offsetHeight}px tall`);
+    const W = f.contentDocument.documentElement.clientWidth;
+    if (f.contentDocument.documentElement.scrollWidth > W) throw new Error('page scrolls sideways');
+    return `row ${line.offsetHeight}px`;
+  } finally { f.remove(); await P.deleteProject(row.id); }
+});
 await go('/dashboard');
 
 const pass = results.filter((r) => r.ok).length;
-document.title = `E2E ${pass}/${results.length}`;
-console.log(`[E] DONE ${pass}/${results.length}`);
+// the runner reads the result from the title: keep it there even if the app retitles the page later
+const resultTitle = `E2E ${pass}/${results.length}`;
+document.title = resultTitle;
+new MutationObserver(() => { if (document.title !== resultTitle) document.title = resultTitle; }).observe(document.querySelector("title"), { childList: true, characterData: true, subtree: true });
+console.log(`[E] DONE ${pass}/${results.length} in ${Math.round(performance.now() / 1000)} s of page time`);

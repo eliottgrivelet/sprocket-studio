@@ -29,7 +29,6 @@ export const TERRAINS = {
   line: 'Line track',
   obstacles: 'Obstacle room',
   ramp: 'Ramp & stairs',
-  arena: 'Battle arena',
 };
 
 // Line track: a stadium loop whose left straight runs along Z through the origin.
@@ -62,25 +61,21 @@ function localGeometry(group) {
 }
 
 export class Simulation {
-  constructor({ content, view, world = 'earth', terrain = 'flat', onSerial, onBattle, onError }) {
+  constructor({ content, view, world = 'earth', terrain = 'flat', onSerial, onError }) {
     this.content = content;
     this.view = view;
     this.worldName = world;
     this.terrainName = terrain;
     this.onSerial = onSerial || (() => {});
-    this.onBattle = onBattle || (() => {});
     this.onError = onError || (() => {});
     this.time = 0;
     this.acc = 0;
     this.parts = new Map(); // id -> {obj, group, body, offPos, offQuat}
     this.bindings = [];
-    this.projectiles = [];
     this.pressed = new Set();
-    this.potValues = new Map(); // potentiometer id -> 0..100 %, set from the Simulate panel
+    this.potValues = new Map(); // potentiometer id -> 0..100 %, set from the Test panel
     this.freeAngles = new Map(); // encoder motors with nothing on the shaft spin freely
     this.simGroup = new THREE.Group();
-    this.prevFire = new Map();
-    this.lastFire = new Map();
     this.audio = null;
     this.voices = new Map();
   }
@@ -95,7 +90,6 @@ export class Simulation {
     this.view.scene.add(this.simGroup);
     this.buildTerrain();
     this.buildRobot();
-    if (this.terrainName === 'arena') this.buildOpponent();
     this.setupElectronics();
   }
 
@@ -132,8 +126,8 @@ export class Simulation {
       m.rotation.x = -Math.PI / 2; m.position.set(0.5, 0.0006, 0); m.receiveShadow = true;
       this.simGroup.add(m);
     }
-    if (t === 'obstacles' || t === 'arena') {
-      const half = t === 'arena' ? 1.2 : 1.5, wall = '#475569';
+    if (t === 'obstacles') {
+      const half = 1.5, wall = '#475569';
       this.fixedBox(half, 0.08, 0.02, 0, 0.08, half, wall);
       this.fixedBox(half, 0.08, 0.02, 0, 0.08, -half, wall);
       this.fixedBox(0.02, 0.08, half, half, 0.08, 0, wall);
@@ -377,117 +371,6 @@ export class Simulation {
     this.parts.set(o.id, { obj: o, group: gr, body, offPos: wp.clone().sub(bodyPos), offQuat: wq.clone() });
   }
 
-  // ---------------------------------------------------------------- opponent
-  buildOpponent() {
-    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.05, 0.9).setCanSleep(false)
-      .setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)));
-    const col = this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.08, 0.035, 0.09).setMass(0.5).setFriction(0.8), body);
-    const g = new THREE.Group();
-    const red = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.4, metalness: 0.3 });
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.18), red); base.position.y = -0.01;
-    const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(0.08, 0); s.lineTo(0, 0.04); s.closePath();
-    const wedgeGeo = new THREE.ExtrudeGeometry(s, { depth: 0.16, bevelEnabled: false }).translate(0, 0, -0.08).rotateY(-Math.PI / 2);
-    const wedge = new THREE.Mesh(wedgeGeo, new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.8, roughness: 0.3 }));
-    wedge.position.set(0, -0.035, 0.09);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012), new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#facc15', emissiveIntensity: 1.5 }));
-    eye.position.set(0, 0.02, 0.06);
-    [base, wedge, eye].forEach((m) => { m.castShadow = true; g.add(m); });
-    this.simGroup.add(g);
-    this.opp = { body, col, mesh: g, hp: 100, flipTime: 0 };
-    this.playerHp = 100;
-    this.battleOver = false;
-  }
-
-  updateOpponent(dt) {
-    const o = this.opp;
-    if (!o || this.battleOver || !this.mainBody) return;
-    const pos = o.body.translation(), rot = o.body.rotation();
-    const q = new THREE.Quaternion(rot.x, rot.y, rot.z, rot.w);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-    const target = this.mainBody.translation();
-    const flipped = up.y < 0.3;
-    // contact damage; after ~1.2 s of grinding the red bot backs off and re-charges
-    let touching = false;
-    this.world.contactPairsWith(o.col, (other) => { if (this.colliderPart.has(other.handle)) touching = true; });
-    if (touching) { this.playerHp -= 4 * dt; o.hp -= 2 * dt; }
-    o.touchTime = touching ? (o.touchTime || 0) + dt : 0;
-    if (o.touchTime > 1.2) { o.retreat = 0.7; o.touchTime = 0; }
-    if (flipped) { o.flipTime += dt; if (o.flipTime > 1.5) o.hp -= 20 * dt; }
-    else {
-      o.flipTime = 0;
-      const av = o.body.angvel(), lv = o.body.linvel();
-      let speed, turn;
-      if (o.retreat > 0) { o.retreat -= dt; speed = -0.35; turn = 0; }
-      else {
-        const want = Math.atan2(target.x - pos.x, target.z - pos.z);
-        const have = Math.atan2(fwd.x, fwd.z);
-        let err = want - have; while (err > Math.PI) err -= 2 * Math.PI; while (err < -Math.PI) err += 2 * Math.PI;
-        turn = THREE.MathUtils.clamp(err * 5, -3.5, 3.5);
-        speed = Math.abs(err) < 0.7 ? 0.42 : 0.08;
-      }
-      o.body.setAngvel({ x: av.x, y: turn, z: av.z }, true);
-      if (pos.y < 0.12) o.body.setLinvel({ x: fwd.x * speed, y: lv.y, z: fwd.z * speed }, true);
-    }
-    // spinners
-    for (const p of this.parts.values()) {
-      if (CATALOG[p.obj.type].weapon !== 'spinner') continue;
-      const speed = this.hw?.level(p.obj, 'SPIN') || 0;
-      if (speed < 0.15) continue;
-      const wp = p.group.getWorldPosition(tmpV);
-      if (wp.distanceTo(v3(pos)) < (p.obj.params.r || 0.045) + 0.12) {
-        o.hp -= 45 * dt * speed;
-        const push = v3(pos).sub(wp).setY(0.6).normalize().multiplyScalar(0.02 * speed);
-        o.body.applyImpulse(push, true);
-      }
-    }
-    if (this.mainBody.translation().y < -0.4) this.playerHp = 0;
-    if (pos.y < -0.4) o.hp = 0;
-    o.hp = Math.max(0, o.hp); this.playerHp = Math.max(0, this.playerHp);
-    let result = null;
-    if (o.hp <= 0) result = 'win'; else if (this.playerHp <= 0) result = 'lose';
-    if (result) this.battleOver = true;
-    this.onBattle({ player: this.playerHp, enemy: o.hp, result });
-  }
-
-  fireCannon(p) {
-    const now = this.time;
-    if (now - (this.lastFire.get(p.obj.id) || -1) < 0.4) return;
-    this.lastFire.set(p.obj.id, now);
-    const q = p.group.getWorldQuaternion(new THREE.Quaternion());
-    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-    const start = p.group.getWorldPosition(new THREE.Vector3()).addScaledVector(fwd, 0.075).add(new THREE.Vector3(0, 0.008, 0));
-    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(start.x, start.y, start.z).setCcdEnabled(true)
-      .setLinvel(fwd.x * 7, fwd.y * 7 + 0.4, fwd.z * 7));
-    this.world.createCollider(RAPIER.ColliderDesc.ball(0.007).setMass(0.01), body);
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.007), new THREE.MeshStandardMaterial({ color: '#fb923c', emissive: '#f97316', emissiveIntensity: 2 }));
-    this.simGroup.add(mesh);
-    this.projectiles.push({ body, mesh, born: now });
-    p.body.applyImpulse(fwd.multiplyScalar(-0.02), true);
-    this.beep(220, 0.06);
-  }
-
-  updateProjectiles() {
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const pr = this.projectiles[i];
-      const t = pr.body.translation();
-      pr.mesh.position.set(t.x, t.y, t.z);
-      let hit = false;
-      if (this.opp && !this.battleOver) {
-        const op = this.opp.body.translation();
-        if (Math.hypot(t.x - op.x, t.y - op.y, t.z - op.z) < 0.11) {
-          hit = true; this.opp.hp -= 12;
-          this.opp.body.applyImpulse(pr.body.linvel() && { x: pr.body.linvel().x * 0.01, y: 0.01, z: pr.body.linvel().z * 0.01 }, true);
-        }
-      }
-      if (hit || this.time - pr.born > 2.5) {
-        this.world.removeRigidBody(pr.body);
-        this.simGroup.remove(pr.mesh);
-        this.projectiles.splice(i, 1);
-      }
-    }
-  }
-
   // ---------------------------------------------------------------- electronics
   setupElectronics() {
     const el = this.content.electronics;
@@ -555,72 +438,6 @@ export class Simulation {
       gyro: { x: -lw.x + n() * 0.05, y: lw.z + n() * 0.05, z: lw.y + n() * 0.05 },
       temp: 24.5 + Math.random() * 0.2,
     });
-  }
-
-  // Flipper: on FIRE's rising edge the plate snaps up and throws whatever is on it.
-  updateFlipper(p, hw, dt) {
-    const fs = (p.flip ||= { angle: 0, prev: false, last: -10 });
-    const fire = hw.level(p.obj, 'FIRE') > 0.5;
-    if (fire && !fs.prev && this.time - fs.last > 1) { fs.last = this.time; fs.up = true; this.launch(p); }
-    if (!fire) fs.up = false;
-    fs.prev = fire;
-    const target = fs.up ? 1.0 : 0;
-    fs.angle += THREE.MathUtils.clamp(target - fs.angle, -dt * 4, dt * 14); // fast up, slow down
-    const flap = p.group.getObjectByName('flap');
-    if (flap) flap.rotation.x = -fs.angle;
-  }
-  // Flamethrower: flickering cone while FIRE is HIGH; burns the opponent inside it.
-  updateFlame(p, hw, dt) {
-    const on = hw.level(p.obj, 'FIRE') > 0.5;
-    const flame = p.group.getObjectByName('flame');
-    if (flame) {
-      flame.visible = on;
-      if (on) { const s = 0.85 + Math.random() * 0.3; flame.scale.set(s, s, 0.9 + Math.random() * 0.2); }
-    }
-    if (!on) { this.setVoice(`${p.obj.id}:flame`, 0); return; }
-    this.setVoice(`${p.obj.id}:flame`, 90 + Math.random() * 40); // roar
-    if (!this.opp || this.battleOver) return;
-    const r = p.body.rotation(), t = p.body.translation();
-    const bq = new THREE.Quaternion(r.x, r.y, r.z, r.w);
-    const q = bq.clone().multiply(p.offQuat);
-    const nozzle = p.offPos.clone().applyQuaternion(bq).add(new THREE.Vector3(t.x, t.y, t.z)).add(new THREE.Vector3(0, 0.022, 0.033).applyQuaternion(q));
-    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-    const o = this.opp.body.translation();
-    const d = new THREE.Vector3(o.x, o.y, o.z).sub(nozzle);
-    const along = d.dot(fwd), across = d.clone().addScaledVector(fwd, -along).length();
-    // the opponent is ~10 cm across: count it as inside if its hull overlaps the cone
-    if (along > -0.02 && along < 0.18 + 0.05 && across < 0.035 + 0.06) {
-      this.opp.hp -= 18 * dt;
-      p.flameHits = (p.flameHits || 0) + dt;
-    }
-  }
-
-  launch(p) {
-    const r = p.body.rotation(), t = p.body.translation();
-    const q = new THREE.Quaternion(r.x, r.y, r.z, r.w).multiply(p.offQuat);
-    const origin = new THREE.Vector3(...p.offPos.toArray()).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w)).add(new THREE.Vector3(t.x, t.y, t.z));
-    const inv = q.clone().invert();
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q), fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-    const skip = new Set([p.body.handle]);
-    for (const b of this.bindings) { skip.add(b.bodyM.handle); skip.add(b.bodyP.handle); }
-    for (const g of this.grippers || []) for (const j of g.jaws) skip.add(j.body.handle);
-    let hits = 0;
-    this.world.bodies.forEach((b) => {
-      if (!b.isDynamic() || skip.has(b.handle)) return;
-      const bt = b.translation();
-      const l = new THREE.Vector3(bt.x, bt.y, bt.z).sub(origin).applyQuaternion(inv);
-      if (Math.abs(l.x) > 0.06 || l.z < -0.03 || l.z > 0.11 || l.y < -0.02 || l.y > 0.09) return;
-      const m = b.mass();
-      // up and a little forward, applied ahead of the centre so it tumbles over backwards
-      const imp = up.clone().multiplyScalar(2.2 * m).addScaledVector(fwd, 0.7 * m);
-      const at = new THREE.Vector3(bt.x, bt.y, bt.z).addScaledVector(fwd, 0.02);
-      b.applyImpulseAtPoint({ x: imp.x, y: imp.y, z: imp.z }, { x: at.x, y: at.y, z: at.z }, true);
-      p.body.applyImpulse({ x: -imp.x * 0.3, y: -imp.y * 0.3, z: -imp.z * 0.3 }, true);
-      if (this.opp && b === this.opp.body) this.opp.hp -= 8;
-      hits++;
-    });
-    this.beep(140, 0.08);
-    return hits;
   }
 
   // OLED: copy the module's visible framebuffer onto the panel when display() changed it
@@ -697,14 +514,6 @@ export class Simulation {
       if (t === 'led') {
         const lvl = hw.level(p.obj, 'SIG');
         p.group.traverse((m) => { if (m.isMesh) { m.material.emissive.set(p.obj.color); m.material.emissiveIntensity = lvl * 2.5; } });
-      } else if (t === 'weapon_spinner') {
-        const s = hw.level(p.obj, 'SPIN');
-        const disc = p.group.getObjectByName('spin');
-        if (disc) disc.rotation.y += s * dt * 45;
-      } else if (t === 'weapon_cannon') {
-        const lvl = hw.level(p.obj, 'FIRE') > 0.5;
-        if (lvl && !this.prevFire.get(p.obj.id)) this.fireCannon(p);
-        this.prevFire.set(p.obj.id, lvl);
       } else if (t === 'buzzer') this.setVoice(p.obj.id, hw.toneOf(p.obj));
       else if (t === 'potentiometer') {
         const knob = p.group.getObjectByName('knob');
@@ -725,8 +534,7 @@ export class Simulation {
             m.material.color.setRGB(0.4 + r / 425, 0.4 + g / 425, 0.4 + b / 425);
           }
         }
-      } else if (t === 'weapon_flipper') this.updateFlipper(p, hw, dt);
-      else if (t === 'weapon_flame') this.updateFlame(p, hw, dt);
+      }
     }
   }
 
@@ -746,12 +554,6 @@ export class Simulation {
     if (freq > 0) v.osc.frequency.setTargetAtTime(freq, ac.currentTime, 0.005);
     v.gain.gain.setTargetAtTime(freq > 0 ? 0.04 : 0, ac.currentTime, 0.01);
   }
-  beep(freq, dur) {
-    const ac = this.ensureAudio(); if (!ac) return;
-    const osc = ac.createOscillator(), gain = ac.createGain();
-    osc.frequency.value = freq; gain.gain.value = 0.05;
-    osc.connect(gain).connect(ac.destination); osc.start(); osc.stop(ac.currentTime + dur);
-  }
 
   // ---------------------------------------------------------------- loop
   update(dtReal) {
@@ -767,10 +569,8 @@ export class Simulation {
       }
       this.updateOutputs(dt);
       this.world.step();
-      this.updateOpponent(dt);
     }
     this.sync();
-    this.updateProjectiles();
   }
 
   sync() {
@@ -789,10 +589,6 @@ export class Simulation {
         j.mesh.position.set(t.x, t.y, t.z).applyMatrix4(inv);
         j.mesh.position.z -= JAW.z;
       }
-    }
-    if (this.opp) {
-      const t = this.opp.body.translation(), r = this.opp.body.rotation();
-      this.opp.mesh.position.set(t.x, t.y, t.z); this.opp.mesh.quaternion.set(r.x, r.y, r.z, r.w);
     }
     for (const d of this.dynamicProps || []) {
       const t = d.body.translation(), r = d.body.rotation();

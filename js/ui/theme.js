@@ -1,3 +1,4 @@
+import { icon } from './icons.js';
 // Light / dark theme. js/theme-boot.js applies it before first paint; this module
 // switches it, follows the device setting when nothing is saved, and tells the 3D
 // views (window 'themechange' event) so they can recolour.
@@ -9,7 +10,7 @@ export const getTheme = () => (document.documentElement.getAttribute('data-theme
 function apply(t) {
   if (getTheme() === t && document.documentElement.hasAttribute('data-theme')) return;
   document.documentElement.setAttribute('data-theme', t);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#faf7f2' : '#15120f');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f5f7f4' : '#0f201a');
   window.dispatchEvent(new CustomEvent('themechange', { detail: t }));
 }
 
@@ -31,9 +32,9 @@ export function sceneColors() {
   const cs = getComputedStyle(document.documentElement);
   const v = (n, d) => cs.getPropertyValue(n).trim() || d;
   return {
-    bg: v('--scene-bg', '#17130f'), ground: v('--scene-ground', '#1f1a16'),
-    grid1: v('--scene-grid-1', '#57483a'), grid2: v('--scene-grid-2', '#2f2721'),
-    accent: v('--accent', '#ff7a1a'),
+    bg: v('--scene-bg', '#0f201a'), ground: v('--scene-ground', '#163f33'),
+    grid1: v('--scene-grid-1', '#2f7a62'), grid2: v('--scene-grid-2', '#24614d'),
+    accent: v('--tape', '#f2c230'), mat: v('--mat', '#163f33'),
   };
 }
 
@@ -42,7 +43,7 @@ export function themeButton(h, cls = 'btn sm ghost') {
   const b = h('button', { class: `${cls} theme-toggle`, type: 'button' });
   const sync = () => {
     const light = getTheme() === 'light';
-    b.textContent = light ? '☾' : '☀';
+    b.replaceChildren(icon(light ? 'moon' : 'sun'));
     b.title = light ? 'Switch to dark theme' : 'Switch to light theme';
     b.setAttribute('aria-label', b.title);
   };

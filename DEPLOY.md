@@ -100,6 +100,9 @@ see or change it.
       test account.
 - [ ] Try it in Chrome, Firefox and Safari, including an iPhone or iPad.
 - [ ] In Supabase, check **Advisors → Security** shows no warnings.
+- [ ] Battle parts were removed in December 2026: sign in as the account that published
+      "Spinner Battle Bot" and delete it from Community (it still opens, with its weapon
+      turned into a plain box).
 
 ## Updating
 

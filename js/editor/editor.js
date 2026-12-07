@@ -1,9 +1,12 @@
-// The workshop editor. Modes match the original: Build (CAD) / Wiring / Code / Simulate.
+// The workshop editor. Four steps: Build (CAD), Wire, Code, Test (the simulator).
 
 import * as THREE from 'three';
 import { themeButton } from '../ui/theme.js';
+import { icon } from '../ui/icons.js';
 import { editorTour, tourSeen } from '../ui/tour.js';
-import { h, clear, toast, download, popupMenu, pressable } from '../ui/dom.js';
+import { h, clear, toast, download, popupMenu, pressable, modal } from '../ui/dom.js';
+import { partsList, partsListText } from './parts-list.js';
+import { stepStatus } from './steps.js';
 import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale } from './catalog.js';
 import { getCached, preloadAssets, listAssets, deleteAsset, exportAssets } from '../data/assets.js';
 import { ACCEPT, UNITS, SAMPLES, importMesh, importFromUrl } from './importer.js';
@@ -11,6 +14,7 @@ import { currentUser, isCloud } from '../data/db.js';
 import { openPartsSearch, parseModelUrl } from './parts-search.js';
 import { Viewport } from './viewport.js';
 import { combine, split, canCsg } from './csg.js';
+import { migrateContent } from './migrate.js';
 import { ensureElectronics, validate, autoWire, wireables, boardOf, controllerOf, pinName } from './electronics.js';
 import { codeEditor } from './code-editor.js';
 import { SKETCHES } from './sketches.js';
@@ -23,7 +27,7 @@ const fmtMm = (m) => (Math.round(m * 10000) / 10).toString();
 const deg = THREE.MathUtils.radToDeg, rad = THREE.MathUtils.degToRad;
 
 // Common 17-key NEC remote (the one in most Arduino kits)
-const IR_BUTTONS = [['', 0], ['▲', 0x18], ['', 0], ['◀', 0x08], ['OK', 0x1C], ['▶', 0x5A], ['', 0], ['▼', 0x52], ['', 0],
+const IR_BUTTONS = [['', 0], ['up', 0x18], ['', 0], ['back', 0x08], ['OK', 0x1C], ['forward', 0x5A], ['', 0], ['down', 0x52], ['', 0],
   ['1', 0x45], ['2', 0x46], ['3', 0x47], ['4', 0x44], ['5', 0x40], ['6', 0x43], ['7', 0x07], ['8', 0x15], ['9', 0x09], ['*', 0x16], ['0', 0x19], ['#', 0x0D]];
 const IR_KEYS = { ArrowUp: 0x18, ArrowDown: 0x52, ArrowLeft: 0x08, ArrowRight: 0x5A, Enter: 0x1C,
   1: 0x45, 2: 0x46, 3: 0x47, 4: 0x44, 5: 0x40, 6: 0x43, 7: 0x07, 8: 0x15, 9: 0x09, 0: 0x19, '*': 0x16, '#': 0x0D };
@@ -34,6 +38,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   content.version = '1.1';
   content.objects ||= [];
   content.settings = { gridVisible: true, axesVisible: false, world: 'earth', terrain: 'flat', ...(content.settings || {}) };
+  migrateContent(content);
   ensureElectronics(content);
   const missingAssets = await preloadAssets(content).catch(() => []);
   if (!content.electronics.code) content.electronics.code = SKETCHES.blank.code;
@@ -63,21 +68,23 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (!readOnly) Promise.resolve(save({ title: t })).then(() => toast('Renamed'), (e) => toast(e.message, 'error'));
   });
   const modeBtns = {};
-  const modes = h('div', { class: 'modes' }, ...[['build', 'BUILD'], ['wiring', 'WIRING'], ['code', 'CODE'], ['sim', '▶ SIMULATE']].map(([id, label]) =>
-    (modeBtns[id] = h('button', { onclick: () => setMode(id) }, label))));
-  const undoBtn = h('button', { class: 'btn sm ghost', title: 'Undo (Ctrl+Z)', onclick: () => undo() }, '↶');
-  const redoBtn = h('button', { class: 'btn sm ghost', title: 'Redo (Ctrl+Y)', onclick: () => redo() }, '↷');
-  const moreBtn = h('button', { class: 'btn sm ghost', title: 'More' }, '⋯');
+  const STEPS = [['build', 'Build', 'build'], ['wiring', 'Wire', 'wire'], ['code', 'Code', 'code'], ['sim', 'Test', null]];
+  const modes = h('div', { class: 'modes' }, ...STEPS.map(([id, label], i) =>
+    (modeBtns[id] = h('button', { onclick: () => setMode(id) }, h('span', { class: 'dot' }, String(i + 1)), h('span', { class: 'lbl' }, label)))));
+  const realBtn = h('button', { class: 'btn sm tape real-btn', title: 'What to buy and make to build this robot', onclick: () => openPartsList() }, icon('print'), h('span', { class: 'lbl' }, 'Build it for real'));
+  const undoBtn = h('button', { class: 'btn sm ghost', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onclick: () => undo() }, icon('undo'));
+  const redoBtn = h('button', { class: 'btn sm ghost', title: 'Redo (Ctrl+Y)', 'aria-label': 'Redo', onclick: () => redo() }, icon('redo'));
+  const moreBtn = h('button', { class: 'btn sm ghost', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu' }, icon('more'));
   moreBtn.onclick = () => popupMenu(moreBtn, [
-    { label: '⬇ Export STL (3D print)', onClick: exportSTL },
-    { label: '⬇ Download project (.json)', onClick: async () => download(`${slug(project.title)}.json`, JSON.stringify({ title: project.title, description: project.description, content, assets: await exportAssets(content) }, null, 2)) },
+    { label: 'Export STL for 3D printing', onClick: exportSTL },
+    { label: 'Download project file (.json)', onClick: async () => download(`${slug(project.title)}.json`, JSON.stringify({ title: project.title, description: project.description, content, assets: await exportAssets(content) }, null, 2)) },
     { label: content.settings.gridVisible ? 'Hide grid' : 'Show grid', onClick: () => { content.settings.gridVisible = !content.settings.gridVisible; view.grid.visible = content.settings.gridVisible; } },
     { label: content.settings.axesVisible ? 'Hide axes' : 'Show axes', onClick: () => { content.settings.axesVisible = !content.settings.axesVisible; view.axes.visible = content.settings.axesVisible; } },
     'sep',
     { label: 'Take the tour', onClick: () => { tour = editorTour((sel) => shell.querySelector(sel)); } },
     { label: 'Keyboard shortcuts', onClick: () => toast('W move · E rotate · F frame · Del delete · Ctrl+D duplicate · Ctrl+Z/Y undo/redo · Shift-click multi-select', 'info', 7000) },
     readOnly && onReport ? 'sep' : null,
-    readOnly && onReport ? { label: '⚑ Report this build', onClick: () => onReport() } : null,
+    readOnly && onReport ? { label: 'Report this build', onClick: () => onReport() } : null,
   ]);
 
   // narrow screens: the side panels are drawers opened from these buttons
@@ -87,13 +94,13 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     main.classList.toggle(`show-${side}`);
   };
   const top = h('div', { class: 'ed-top' },
-    h('button', { class: 'btn sm ghost', onclick: () => exit() }, '← ', readOnly ? 'Back' : 'Dashboard'),
-    h('button', { class: 'btn sm drawer-btn', title: 'Parts and tools', 'aria-label': 'Show parts panel', onclick: () => toggleDrawer('left') }, '☰'),
-    h('button', { class: 'btn sm drawer-btn', title: 'Properties', 'aria-label': 'Show properties panel', onclick: () => toggleDrawer('right') }, '⚙'),
+    h('button', { class: 'btn sm ghost back-btn', onclick: () => exit() }, icon('back'), h('span', { class: 'lbl' }, readOnly ? 'Back' : 'My robots')),
+    h('button', { class: 'btn sm drawer-btn', title: 'Parts and tools', 'aria-label': 'Show parts panel', onclick: () => toggleDrawer('left') }, icon('menu')),
+    h('button', { class: 'btn sm drawer-btn', title: 'Properties', 'aria-label': 'Show properties panel', onclick: () => toggleDrawer('right') }, icon('sliders')),
     titleInput,
     statusEl,
-    modes,
-    readOnly ? h('span', { class: 'tiny' }, authorLine || '') : null,
+    h('div', { class: 'steps' }, modes, realBtn),
+    readOnly ? h('span', { class: 'tiny author-line' }, authorLine || '') : null,
     readOnly && onFork ? h('button', { class: 'btn sm primary', onclick: () => onFork() }, 'Build your own') : null,
     readOnly ? null : undoBtn, readOnly ? null : redoBtn, themeButton(h), moreBtn,
   );
@@ -105,12 +112,10 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   const shell = h('div', { class: 'ed' }, top, main);
   root.append(shell);
 
-  // floating tools + HUD
+  // floating tools
   const floatBar = h('div', { class: 'toolbar-float' });
   const hint = h('div', { class: 'view-hint' });
-  const hud = h('div', { class: 'sim-hud' });
-  const banner = h('div', { class: 'banner', style: { display: 'none' } });
-  viewHost.append(floatBar, hint, hud, banner);
+  viewHost.append(floatBar, hint);
 
   // ------------------------------------------------------------------ viewport
   const view = new Viewport(viewHost, {
@@ -149,6 +154,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   function changed({ rebuild = false } = {}) {
     if (readOnly) return;
     ensureElectronics(content);
+    refreshSteps();
     const snap = JSON.stringify(snapshot());
     if (snap === history[hIndex]) return;
     history.splice(hIndex + 1);
@@ -174,6 +180,42 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   }
   const undo = () => { if (hIndex > 0 && mode !== 'sim') restore(history[--hIndex]); };
   const redo = () => { if (hIndex < history.length - 1 && mode !== 'sim') restore(history[++hIndex]); };
+  // step dots: a number, or a tick once that step is done
+  function refreshSteps() {
+    const done = stepStatus(content, { codeSource: content.electronics?.code || '' });
+    STEPS.forEach(([id, label, key], i) => {
+      const ok = !!(key && done[key]);
+      const btn = modeBtns[id], dot = btn.querySelector('.dot');
+      if (dot.classList.contains('done') !== ok) { dot.classList.toggle('done', ok); dot.replaceChildren(ok ? icon('check', { size: 12 }) : String(i + 1)); }
+      btn.setAttribute('aria-label', ok ? `${label}, done` : label);
+    });
+  }
+
+  function openPartsList() {
+    const list = partsList(content);
+    const text = partsListText(list);
+    modal((box, close) => {
+      box.classList.add('parts-dlg');
+      const ta = h('textarea', { class: 'input mono', readOnly: true, rows: 8, 'aria-label': 'Parts list as text', style: { display: 'none' } });
+      ta.value = text;
+      const copy = h('button', { class: 'btn', onclick: async () => {
+        try { await navigator.clipboard.writeText(text); toast('Parts list copied'); }
+        catch { ta.style.display = ''; ta.focus(); ta.select(); toast('Select the list and copy it', 'info'); }
+      } }, icon('copy'), 'Copy list');
+      const stl = h('button', { class: 'btn', onclick: () => exportSTL() }, icon('download'), 'Export STL');
+      box.append(
+        h('span', { class: 'tape-label' }, 'Build it for real'),
+        h('h2', null, 'You’ll need'),
+        list.buy.length
+          ? h('ul', { class: 'plist' }, ...list.buy.map((r) => h('li', null, h('b', { class: 'n' }, `${r.count} ×`), h('span', null, r.label), r.detail ? h('span', { class: 'muted mono' }, r.detail) : null)))
+          : h('p', { class: 'muted' }, 'Nothing to buy yet. Add motors, wheels, sensors or a board in Build.'),
+        ...(list.make.length ? [h('h3', null, 'Parts to 3D print or cut'),
+          h('ul', { class: 'plist make' }, ...list.make.map((m) => h('li', null, h('span', null, m.name), m.dims ? h('span', { class: 'muted mono' }, m.dims) : null)))] : []),
+        ta,
+        h('div', { class: 'foot' }, copy, stl, h('button', { class: 'btn primary', onclick: () => close() }, 'Done')));
+    });
+  }
+
   function refreshUndo() { undoBtn.disabled = hIndex <= 0; redoBtn.disabled = hIndex >= history.length - 1; }
   refreshUndo();
 
@@ -338,7 +380,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (main.querySelector('.code-pane')) leaveCode();
     clear(left); clear(right); clear(floatBar); livePropUpdate = null;
     main.classList.toggle('code-mode', mode === 'code');
-    Object.entries(modeBtns).forEach(([k, b]) => b.classList.toggle('on', k === mode));
+    Object.entries(modeBtns).forEach(([k, b]) => { b.classList.toggle('on', k === mode); if (k === mode) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+    refreshSteps();
     if (mode === 'build') renderBuild();
     else if (mode === 'wiring') renderWiring();
     else if (mode === 'code') renderCode();
@@ -353,31 +396,31 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
         h('h3', { style: { margin: '0 0 6px' } }, project.title),
         h('div', { class: 'tiny', style: { marginBottom: '8px' } }, authorLine || ''),
         project.description ? h('p', { class: 'muted', style: { margin: '0 0 10px', lineHeight: 1.5 } }, project.description) : null,
-        h('div', { class: 'tiny', style: { lineHeight: 1.6 } }, 'Explore the Wiring and Code tabs, or press Simulate to watch it run. ',
+        h('div', { class: 'tiny', style: { lineHeight: 1.6 } }, 'Explore the Wire and Code steps, or press Test to watch it run. ',
           onFork ? 'Click “Build your own” to copy it into your workshop and change anything.' : '')));
     }
     if (!readOnly) {
       const tabs = h('div', { class: 'cat-tabs' }, ...CATEGORIES.map((c) => h('button', { class: c.id === catTab ? 'on' : '', onclick: () => { catTab = c.id; renderPanels(); } }, c.label)));
       const grid = h('div', { class: 'parts' }, ...Object.values(CATALOG).filter((d) => d.category === catTab).map((d) =>
-        pressable(h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) }, h('span', { class: 'pi', 'aria-hidden': 'true' }, d.icon), d.label), `Add ${d.label}`)));
-      left.append(h('div', { class: 'sec' }, h('h4', null, 'Library'), tabs, grid));
+        pressable(h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) }, h('span', { class: 'pi' }, icon(d.icon, { size: 22 })), d.label), `Add ${d.label}`)));
+      left.append(h('div', { class: 'sec' }, h('h4', null, 'Parts'), tabs, grid));
       if (catTab === 'print') left.append(renderUploads());
 
       const csgOk = sel.length >= 2 && sel.every((id) => canCsg(byId().get(id) || {}));
       const isCsg = sel.length === 1 && byId().get(sel[0])?.type === 'csg';
-      left.append(h('div', { class: 'sec' }, h('h4', null, 'Boolean'),
+      left.append(h('div', { class: 'sec' }, h('h4', null, 'Combine shapes'),
         h('div', { class: 'row', style: { flexWrap: 'wrap' } },
-          h('button', { class: 'btn sm', disabled: !csgOk, onclick: () => doCsg('union') }, '∪ Union'),
+          h('button', { class: 'btn sm', disabled: !csgOk, onclick: () => doCsg('union') }, 'Union'),
           h('button', { class: 'btn sm', disabled: !csgOk, onclick: () => doCsg('subtract') }, 'A − B'),
-          h('button', { class: 'btn sm', disabled: !csgOk, onclick: () => doCsg('intersect') }, '∩ Intersect'),
+          h('button', { class: 'btn sm', disabled: !csgOk, onclick: () => doCsg('intersect') }, 'Intersect'),
           h('button', { class: 'btn sm', disabled: !isCsg, onclick: doSplit }, 'Split')),
         h('div', { class: 'tiny', style: { marginTop: '6px' } }, 'Shift-click shapes. The first selected is A.')));
 
       const gm = view.gizmo.mode;
       floatBar.append(
-        h('button', { class: `btn ${gm === 'translate' ? 'active' : ''}`, title: 'Move (W)', onclick: () => { view.setMode('translate'); renderPanels(); } }, '✥ Move'),
-        h('button', { class: `btn ${gm === 'rotate' ? 'active' : ''}`, title: 'Rotate (E)', onclick: () => { view.setMode('rotate'); renderPanels(); } }, '⟳ Rotate'),
-        h('button', { class: 'btn', title: 'Frame (F)', onclick: () => view.frame(sel.length ? sel.map((id) => byId().get(id)) : content.objects) }, '⌖'),
+        h('button', { class: `btn ${gm === 'translate' ? 'active' : ''}`, title: 'Move (W)', onclick: () => { view.setMode('translate'); renderPanels(); } }, icon('move'), 'Move'),
+        h('button', { class: `btn ${gm === 'rotate' ? 'active' : ''}`, title: 'Rotate (E)', onclick: () => { view.setMode('rotate'); renderPanels(); } }, icon('restart'), 'Rotate'),
+        h('button', { class: 'btn', title: 'Frame (F)', 'aria-label': 'Frame the view', onclick: () => view.frame(sel.length ? sel.map((id) => byId().get(id)) : content.objects) }, icon('frame')),
       );
     }
     renderProps();
@@ -426,7 +469,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     const fileIn = h('input', { type: 'file', accept: ACCEPT, multiple: true, style: { display: 'none' } });
     fileIn.addEventListener('change', () => { importFiles([...fileIn.files]); fileIn.value = ''; });
     const drop = h('div', { class: 'dropzone', onclick: () => fileIn.click() },
-      h('div', { style: { fontSize: '20px' } }, '⬆'),
+      h('div', null, icon('upload', { size: 24 })),
       h('div', null, h('b', null, 'Upload a 3D-print file')),
       h('div', { class: 'tiny' }, 'STL, 3MF, OBJ, PLY or GLB. Or drop it anywhere on the 3D view.'), fileIn);
     const urlIn = h('input', { class: 'input', placeholder: 'Link to an .stl or .3mf' });
@@ -444,12 +487,12 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
           if (used) { toast('That file is used in this robot. Delete those parts first.', 'error'); return; }
           if (!confirm(`Delete “${a.name}”? Robots that use it will show a red placeholder.`)) return;
           await deleteAsset(a.id); renderPanels();
-        } }, '✕');
+        } }, icon('cross'));
         mine.append(h('div', { title: `Add ${a.name}`, onclick: () => addCustom(a) },
-          h('span', null, '⬢'), h('span', { class: 'grow' }, a.name), h('span', { class: 'tiny' }, `${a.format.toUpperCase()}`), del));
+          icon('mesh'), h('span', { class: 'grow' }, a.name), h('span', { class: 'tiny' }, `${a.format.toUpperCase()}`), del));
       }
     }).catch(() => { clear(mine); mine.append(h('div', { class: 'tiny' }, 'File storage is unavailable in this browser.')); });
-    const tvBtn = h('button', { class: 'btn primary tv-open', style: { width: '100%', marginBottom: '8px' }, onclick: () => openSearch() }, '🔍 Find parts online');
+    const tvBtn = h('button', { class: 'btn primary tv-open', style: { width: '100%', marginBottom: '8px' }, onclick: () => openSearch() }, icon('search'), 'Find parts online');
     return h('div', { class: 'sec' }, h('h4', null, 'Your own parts'), tvBtn, drop,
       h('div', { class: 'row', style: { margin: '8px 0 4px' } }, urlIn, h('button', { class: 'btn sm', onclick: () => urlIn.value.trim() && importLink(urlIn.value) }, 'Import')),
       samples,
@@ -516,8 +559,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
           `${fmtMm(meta.size.x * s)} × ${fmtMm(meta.size.y * s)} × ${fmtMm(meta.size.z * s)} mm · ${meta.triangles.toLocaleString()} triangles · ${meta.format.toUpperCase()}`));
         const at = meta.attribution;
         if (at) sec.append(h('div', { class: 'tv-credit' }, `“${at.title}” by ${at.author} on ${at.site} · ${at.license} `,
-          h('a', { href: at.url, target: '_blank', rel: 'noopener' }, 'source ↗')));
-      } else sec.append(h('div', { class: 'tiny', style: { color: 'var(--danger, #f87171)' } }, 'Mesh file not on this device. Re-import it to see this part.'));
+          h('a', { href: at.url, target: '_blank', rel: 'noopener' }, 'Source', icon('external', { size: 14 }))));
+      } else sec.append(h('div', { class: 'tiny', style: { color: 'var(--wire, #f87171)' } }, 'Mesh file not on this device. Re-import it to see this part.'));
     }
     const UI = { cm: [100, 'cm', 0.1], mm: [1000, 'mm', 0.5], count: [1, '', 1], pct: [100, '%', 5] };
     for (const [key, label, unit = 'cm'] of d.paramSchema || []) {
@@ -567,11 +610,11 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (d.pins) {
       const conns = content.electronics.connections[o.id] || {};
       const board = boardOf(content);
-      sec.append(h('div', { class: 'tiny', style: { marginTop: '6px' } }, 'Pins: ', d.pins.map((p) => `${p.name}→${conns[p.name] != null ? pinName(board, conns[p.name]) : '—'}`).join(' · ')));
+      sec.append(h('div', { class: 'tiny', style: { marginTop: '6px' } }, 'Pins: ', d.pins.map((p) => `${p.name} to ${conns[p.name] != null ? pinName(board, conns[p.name]) : 'nothing'}`).join(', ')));
     }
     if (!ro) sec.append(h('div', { class: 'row', style: { marginTop: '10px', flexWrap: 'wrap' } },
-      h('button', { class: 'btn sm', onclick: () => { dropToFloor(o); changed(); renderPanels(); } }, '⤓ Floor'),
-      d.printable || o.type === 'custom' || o.type === 'csg' ? h('button', { class: 'btn sm', title: 'Download this part as a print-ready STL (mm)', onclick: () => exportPartSTL(o) }, '🖨 STL') : null,
+      h('button', { class: 'btn sm', onclick: () => { dropToFloor(o); changed(); renderPanels(); } }, 'Drop to floor'),
+      d.printable || o.type === 'custom' || o.type === 'csg' ? h('button', { class: 'btn sm', title: 'Download this part as a print-ready STL (mm)', onclick: () => exportPartSTL(o) }, icon('print'), 'STL') : null,
       h('button', { class: 'btn sm', onclick: duplicateSelected }, 'Duplicate'),
       h('button', { class: 'btn sm danger', onclick: deleteSelected }, 'Delete')));
   }
@@ -580,7 +623,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   function renderOverview(replace = false) {
     const list = h('div', { class: 'olist' }, ...content.objects.map((o) =>
       pressable(h('div', { class: sel.includes(o.id) ? 'sel' : '', 'aria-pressed': String(sel.includes(o.id)), onclick: (e) => setSelection(e.shiftKey ? [...new Set([...sel, o.id])] : [o.id]) },
-        h('span', { 'aria-hidden': 'true' }, CATALOG[o.type]?.icon || '?'), h('span', { class: 'grow' }, o.name), o.attach?.to ? h('span', { class: 'tiny', title: 'Attached to a motor' }, '⚙') : null), `Select ${o.name}${o.attach?.to ? ' (attached to a motor)' : ''}`)));
+        icon(CATALOG[o.type]?.icon || 'box'), h('span', { class: 'grow' }, o.name), o.attach?.to ? h('span', { class: 'tiny', title: 'Attached to a motor' }, icon('link', { size: 14 })) : null), `Select ${o.name}${o.attach?.to ? ' (attached to a motor)' : ''}`)));
     const sec = h('div', { class: 'sec' }, h('h4', null, `Overview (${content.objects.length})`), content.objects.length ? list : h('div', { class: 'tiny' }, 'Empty. Add parts from the library.'));
     if (replace && overviewEl) overviewEl.replaceWith(sec); else right.append(sec);
     overviewEl = sec;
@@ -599,7 +642,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     const ctrl = controllerOf(content);
     const board = boardOf(content);
     const comps = wireables(content);
-    const sec = h('div', { class: 'sec' }, h('h4', null, 'Wiring', readOnly ? null : h('button', { class: 'btn sm', onclick: () => { autoWire(content); changed(); renderPanels(); } }, '⚡ Auto-wire')));
+    const sec = h('div', { class: 'sec' }, h('h4', null, 'Wiring', readOnly ? null : h('button', { class: 'btn sm', onclick: () => { autoWire(content); changed(); renderPanels(); } }, icon('bolt'), 'Auto-wire')));
     left.append(sec);
     const controllers = content.objects.filter((o) => CATALOG[o.type]?.controller);
     if (controllers.length > 1) {
@@ -608,14 +651,14 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       sec.append(h('label', { class: 'field', style: { marginBottom: '8px' } }, 'Controller', cs));
     }
     const v = validate(content);
-    if (comps.length) sec.append(h('div', { class: `check ${v.ok ? 'ok' : 'bad'}` }, v.ok ? (v.issues.length ? '✓ Wired, with warnings' : '✓ Everything is wired correctly') : '✗ Some parts need wiring'));
+    if (comps.length) sec.append(h('div', { class: `check ${v.ok ? 'ok' : 'bad'}` }, icon(v.ok ? 'check' : 'warning'), v.ok ? (v.issues.length ? 'Wired, with warnings' : 'Everything is wired correctly') : 'Some parts need wiring'));
     for (const i of v.issues.slice(0, 6)) sec.append(h('div', { class: 'tiny', style: { color: i.level === 'error' ? '#fda4af' : '#fcd34d', marginBottom: '4px' } }, i.text));
-    if (!ctrl) { sec.append(h('div', { class: 'note' }, 'Add an Arduino Uno or ESP32 from the Elec library first.')); }
-    if (!comps.length) sec.append(h('div', { class: 'tiny' }, 'No wireable parts yet: motors, servos, sensors, LEDs, buzzers, buttons and weapons have pins.'));
+    if (!ctrl) { sec.append(h('div', { class: 'note' }, 'Add an Arduino Uno or ESP32 from the Elec parts first.')); }
+    if (!comps.length) sec.append(h('div', { class: 'tiny' }, 'No wireable parts yet: motors, servos, sensors, LEDs, buzzers and buttons have pins.'));
     const used = new Map();
     for (const o of comps) for (const [pn, pin] of Object.entries(content.electronics.connections[o.id] || {})) if (pin != null) used.set(pin, (used.get(pin) || 0) + 1);
     for (const o of comps) {
-      const box = h('div', { class: 'wire-comp', onclick: () => { sel = [o.id]; view.select(sel, { gizmo: false }); } }, h('b', null, `${CATALOG[o.type].icon} ${o.name}`));
+      const box = h('div', { class: 'wire-comp', onclick: () => { sel = [o.id]; view.select(sel, { gizmo: false }); } }, h('b', null, icon(CATALOG[o.type].icon), ' ', o.name));
       for (const p of CATALOG[o.type].pins) {
         const cur = content.electronics.connections[o.id]?.[p.name];
         const s = h('select', { disabled: readOnly || !ctrl, 'aria-label': `${o.name} ${p.label || p.name} pin`, class: cur != null && used.get(cur) > 1 ? 'bad' : '' },
@@ -644,16 +687,16 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   let editor = null;
   function syncCodeFromContent() { editor?.setValue(content.electronics.code || ''); }
   function renderCode() {
-    hint.textContent = 'Your code runs on the virtual board when you press Simulate.';
+    hint.textContent = 'Your code runs on the virtual board when you press Test.';
     // left: pin cheat sheet
     const board = boardOf(content);
-    const sheet = h('div', { class: 'sec' }, h('h4', null, 'Your pins'));
+    const sheet = h('div', { class: 'sec' }, h('h4', null, 'Pins'));
     const comps = wireables(content);
     if (!comps.length) sheet.append(h('div', { class: 'tiny' }, 'Nothing wired yet.'));
     for (const o of comps) {
       const m = content.electronics.connections[o.id] || {};
       sheet.append(h('div', { class: 'wire-comp' }, h('b', null, o.name),
-        ...CATALOG[o.type].pins.map((p) => h('div', { class: 'tiny' }, `${p.name} → `, h('code', null, m[p.name] != null ? `${m[p.name]}  (${pinName(board, m[p.name])})` : 'not wired')))));
+        ...CATALOG[o.type].pins.map((p) => h('div', { class: 'tiny' }, `${p.name}: `, h('code', null, m[p.name] != null ? `${m[p.name]}  (${pinName(board, m[p.name])})` : 'not wired')))));
     }
     left.append(sheet, h('div', { class: 'sec' }, h('h4', null, 'Reference'), h('div', { class: 'tiny', html:
       'pinMode · digitalWrite · digitalRead · analogWrite · analogRead · delay · millis · pulseIn · tone · noTone · map · constrain · random · Serial.print/println · Servo.attach/write' })));
@@ -663,8 +706,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     const pane = h('div', { class: 'code-pane' });
     main.append(pane);
     const tabs = h('div', { class: 'tabs' },
-      h('button', { class: codeTab === 'blocks' ? 'on' : '', onclick: () => switchCodeTab('blocks') }, '🧩 Block Coding'),
-      h('button', { class: codeTab === 'code' ? 'on' : '', onclick: () => switchCodeTab('code') }, '{ } C++ Coding'));
+      h('button', { class: codeTab === 'blocks' ? 'on' : '', onclick: () => switchCodeTab('blocks') }, icon('blocks'), 'Blocks'),
+      h('button', { class: codeTab === 'code' ? 'on' : '', onclick: () => switchCodeTab('code') }, icon('code'), 'C++'));
     const tools = h('div', { class: 'code-tools' }, tabs, h('span', { class: 'grow' }));
     pane.append(tools);
     if (codeTab === 'code') {
@@ -690,7 +733,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
         onChange: (code, json, miss) => {
           genPre.textContent = code;
           missing.style.display = miss.length ? 'block' : 'none';
-          missing.textContent = miss.length ? `⚠ Not wired: ${miss.join(', ')}` : '';
+          missing.textContent = miss.length ? `Not wired: ${miss.join(', ')}` : '';
           if (readOnly) return;
           content.electronics.code = code; content.electronics.blocks = json; content.electronics.codeMode = 'blocks';
           scheduleChanged();
@@ -709,7 +752,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (t === codeTab) return;
     if (t === 'code' && codeTab === 'blocks') toast('Showing the C++ generated from your blocks. Editing it here switches this robot to hand-written code.', 'info', 5000);
     if (t === 'blocks' && content.electronics.codeMode === 'code' && content.electronics.code.trim() && content.electronics.code !== SKETCHES.blank.code && !content.electronics.blocks) {
-      if (!confirm('Block Coding will replace your hand-written C++ with code generated from blocks. Continue?')) return;
+      if (!confirm('Blocks will replace your hand-written C++ with code generated from blocks. Continue?')) return;
     }
     codeTab = t;
     if (!readOnly) { content.electronics.codeMode = t; if (t === 'code') scheduleChanged(); }
@@ -730,12 +773,13 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     const terrSel = h('select', { class: 'input', 'aria-label': 'Terrain' }, ...Object.entries(TERRAINS).map(([k, l]) => h('option', { value: k, selected: k === content.settings.terrain }, l)));
     worldSel.onchange = () => { content.settings.world = worldSel.value; changed(); restartSim(); };
     terrSel.onchange = () => { content.settings.terrain = terrSel.value; changed(); restartSim(); };
-    const playBtn = h('button', { class: 'btn primary', onclick: () => { simPaused = !simPaused; playBtn.textContent = simPaused ? '▶ Resume' : '⏸ Pause'; } }, simPaused ? '▶ Resume' : '⏸ Pause');
+    const playLabel = () => [icon(simPaused ? 'play' : 'pause'), simPaused ? 'Resume' : 'Pause'];
+    const playBtn = h('button', { class: 'btn primary', onclick: () => { simPaused = !simPaused; playBtn.replaceChildren(...playLabel()); } }, ...playLabel());
     const followCb = h('input', { type: 'checkbox', checked: follow });
     followCb.onchange = () => { follow = followCb.checked; };
     pinsEl = h('table', { class: 'pins' });
     left.append(h('div', { class: 'sec' }, h('h4', null, 'Simulator'),
-      h('div', { class: 'row', style: { marginBottom: '8px' } }, playBtn, h('button', { class: 'btn', onclick: restartSim }, '↺ Restart')),
+      h('div', { class: 'row', style: { marginBottom: '8px' } }, playBtn, h('button', { class: 'btn', onclick: restartSim }, icon('restart'), 'Restart')),
       h('label', { class: 'field', style: { marginBottom: '8px' } }, 'World', worldSel),
       h('label', { class: 'field', style: { marginBottom: '8px' } }, 'Terrain', terrSel),
       h('label', { class: 'row tiny' }, followCb, 'Camera follows robot')),
@@ -744,7 +788,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       const pad = h('div', { class: 'ir-remote' });
       for (const [label, code] of IR_BUTTONS) {
         if (!label) { pad.append(h('span')); continue; }
-        const b = h('button', { class: 'btn sm', title: `NEC 0x${code.toString(16).toUpperCase().padStart(2, '0')}` }, label);
+        const arrow = { up: 'Up', back: 'Left', forward: 'Right', down: 'Down' }[label];
+        const b = h('button', { class: 'btn sm', title: `NEC 0x${code.toString(16).toUpperCase().padStart(2, '0')}`, 'aria-label': arrow ? `${arrow} key` : null }, arrow ? icon(label) : label);
         let timer = null;
         const stop = () => { clearInterval(timer); timer = null; };
         b.addEventListener('pointerdown', (e) => { e.preventDefault(); sim?.hw?.irSend(code); stop(); timer = setInterval(() => sim?.hw?.irSend(code, true), 110); });
@@ -762,13 +807,13 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       return h('label', { class: 'field', style: { marginBottom: '6px' } }, h('span', null, o.name, val), sl);
     })));
     serialEl = h('div', { class: 'serial' });
-    const sendIn = h('input', { class: 'input', placeholder: 'Send to the board…', 'aria-label': 'Text to send to the board over Serial', style: { flex: 1, minWidth: 0 } });
-    const eolSel = h('select', { class: 'input', style: { width: 'auto' }, title: 'Line ending' },
+    const sendIn = h('input', { class: 'input', placeholder: 'Send…', 'aria-label': 'Text to send to the board over Serial', style: { flex: 1, minWidth: 0 } });
+    const eolSel = h('select', { class: 'input', style: { width: 'auto', flex: 'none', padding: '6px 4px', fontSize: '12.5px' }, title: 'Line ending', 'aria-label': 'Line ending' },
       h('option', { value: '\n' }, 'Newline'), h('option', { value: '' }, 'No ending'), h('option', { value: '\r\n' }, 'CR+LF'));
     const send = () => {
       if (!sim?.hw) return;
       sim.hw.rx = (sim.hw.rx || '') + sendIn.value + eolSel.value;
-      serialWrite(`→ ${sendIn.value}`, 'sys');
+      serialWrite(`> ${sendIn.value}`, 'sys');
       sendIn.value = '';
     };
     sendIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') send(); });
@@ -776,7 +821,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     const sendRow = h('div', { class: 'row', style: { marginTop: '6px', gap: '6px' } }, sendIn, eolSel, h('button', { class: 'btn sm', onclick: send }, 'Send'));
     right.append(h('div', { class: 'sec' }, h('h4', null, 'Serial monitor', h('button', { class: 'btn sm ghost', onclick: () => { serialBuf = ''; serialEl.textContent = ''; } }, 'Clear')), serialEl, sendRow),
       h('div', { class: 'sec' }, h('h4', null, 'Tips'), h('div', { class: 'tiny', html:
-        'Wheels must be <b>attached</b> to a motor (Design panel) to spin.<br>Touching parts are glued into one rigid body.<br>Sensors look along the part\'s blue (+Z) axis; IR sensors look down.<br>Battle arena: flip or wreck the red bot. Spinner blades and cannons do damage.' })));
+        'Wheels must be <b>attached</b> to a motor (Design panel) to spin.<br>Touching parts are glued into one rigid body.<br>Sensors look along the part\'s blue (+Z) axis; IR sensors look down.' })));
     serialEl.textContent = serialBuf;
   }
 
@@ -801,40 +846,25 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       content, view,
       world: content.settings.world, terrain: content.settings.terrain,
       onSerial: (t) => serialWrite(t),
-      onError: (e) => serialWrite(`✗ ${e.message}`, 'err'),
-      onBattle: (b) => renderHud(b),
+      onError: (e) => serialWrite(`Error: ${e.message}`, 'err'),
     });
     sim.potValues = potState;
     try { await sim.start(); }
     catch (e) { console.error(e); toast(`Simulator failed to start: ${e.message}`, 'error', 6000); return; }
     if (mode !== 'sim') { sim.dispose(); sim = null; rebuildAll(); return; }
-    serialWrite(`— ${WORLDS[content.settings.world].label} · ${TERRAINS[content.settings.terrain]} —`, 'sys');
+    serialWrite(`${WORLDS[content.settings.world].label}, ${(TERRAINS[content.settings.terrain] || 'Flat floor').toLowerCase()}`, 'sys');
     if (!content.objects.some((o) => CATALOG[o.type]?.controller)) serialWrite('No controller on this robot: physics only.', 'sys');
     else if (!sim.sketch) serialWrite('No code running.', 'sys');
-    for (const i of v.issues) if (i.level === 'error') serialWrite(`⚠ ${i.text}`, 'sys');
-    if (content.settings.terrain === 'arena') renderHud({ player: 100, enemy: 100 });
-    else { clear(hud); banner.style.display = 'none'; }
+    for (const i of v.issues) if (i.level === 'error') serialWrite(`Warning: ${i.text}`, 'sys');
   }
   function stopSim() {
     if (!sim) return;
     sim.dispose(); sim = null;
-    clear(hud); banner.style.display = 'none';
     // restore build-time transforms
     for (const o of content.objects) view.setTransform(o);
     rebuildAll();
   }
   async function restartSim() { stopSim(); serialBuf = ''; if (serialEl) serialEl.textContent = ''; simPaused = false; renderPanels(); await startSim(); }
-
-  function renderHud(b) {
-    clear(hud);
-    const bar = (label, v, cls) => h('div', { class: `hp ${cls}` }, `${label} ${Math.ceil(v)}`, h('div', { class: 'bar' }, h('i', { style: { width: `${v}%` } })));
-    hud.append(bar('YOU', b.player, ''), bar('RED BOT', b.enemy, 'enemy'));
-    if (b.result) {
-      banner.style.display = 'flex';
-      banner.textContent = b.result === 'win' ? '🏆 YOU WIN!' : '💥 KNOCKED OUT';
-      banner.style.color = b.result === 'win' ? '#4ade80' : '#f87171';
-    }
-  }
 
   // per-frame sim hook
   let pinsT = 0;

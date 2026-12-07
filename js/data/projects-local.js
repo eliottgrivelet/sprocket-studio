@@ -88,10 +88,10 @@ export const publish = (id, title) => updateProject(id, title ? { title, is_publ
 export const unpublish = (id) => updateProject(id, { is_public: false });
 
 // Ordered like the original: likes desc, then newest published.
-export function listCommunity() {
+export function listCommunity({ limit = 120 } = {}) {
   return table('projects').filter((p) => p.is_public)
     .sort((a, b) => (b.likes_count - a.likes_count) || (b.published_at || '').localeCompare(a.published_at || ''))
-    .map(pick);
+    .slice(0, limit).map(pick);
 }
 
 export function myLikes() {
