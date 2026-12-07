@@ -517,7 +517,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
         const at = meta.attribution;
         if (at) sec.append(h('div', { class: 'tv-credit' }, `“${at.title}” by ${at.author} on ${at.site} · ${at.license} `,
           h('a', { href: at.url, target: '_blank', rel: 'noopener' }, 'source ↗')));
-      } else sec.append(h('div', { class: 'tiny', style: { color: 'var(--danger, #f87171)' } }, 'Mesh file not on this device. Re-import it to see this part.'));
+      } else sec.append(h('div', { class: 'tiny', style: { color: 'var(--wire, #f87171)' } }, 'Mesh file not on this device. Re-import it to see this part.'));
     }
     const UI = { cm: [100, 'cm', 0.1], mm: [1000, 'mm', 0.5], count: [1, '', 1], pct: [100, '%', 5] };
     for (const [key, label, unit = 'cm'] of d.paramSchema || []) {

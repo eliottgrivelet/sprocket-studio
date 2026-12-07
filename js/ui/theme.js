@@ -9,7 +9,7 @@ export const getTheme = () => (document.documentElement.getAttribute('data-theme
 function apply(t) {
   if (getTheme() === t && document.documentElement.hasAttribute('data-theme')) return;
   document.documentElement.setAttribute('data-theme', t);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#faf7f2' : '#15120f');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f5f7f4' : '#0f201a');
   window.dispatchEvent(new CustomEvent('themechange', { detail: t }));
 }
 
@@ -31,9 +31,9 @@ export function sceneColors() {
   const cs = getComputedStyle(document.documentElement);
   const v = (n, d) => cs.getPropertyValue(n).trim() || d;
   return {
-    bg: v('--scene-bg', '#17130f'), ground: v('--scene-ground', '#1f1a16'),
-    grid1: v('--scene-grid-1', '#57483a'), grid2: v('--scene-grid-2', '#2f2721'),
-    accent: v('--accent', '#ff7a1a'),
+    bg: v('--scene-bg', '#0f201a'), ground: v('--scene-ground', '#163f33'),
+    grid1: v('--scene-grid-1', '#2f7a62'), grid2: v('--scene-grid-2', '#24614d'),
+    accent: v('--tape', '#f2c230'), mat: v('--mat', '#163f33'),
   };
 }
 

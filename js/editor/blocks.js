@@ -444,15 +444,15 @@ export async function mountBlocks(host, { content, onChange, readOnly = false })
     return B.Theme.defineTheme(`sprocket-${getTheme()}`, {
       base: B.Themes.Classic,
       componentStyles: {
-        workspaceBackgroundColour: v('--bg'), toolboxBackgroundColour: v('--bg-2'), toolboxForegroundColour: v('--text'),
-        flyoutBackgroundColour: v('--panel'), flyoutForegroundColour: v('--text-2'), flyoutOpacity: 0.96,
-        scrollbarColour: v('--line-2'), insertionMarkerColour: v('--text'), insertionMarkerOpacity: 0.3,
+        workspaceBackgroundColour: v('--paper'), toolboxBackgroundColour: v('--paper-2'), toolboxForegroundColour: v('--ink'),
+        flyoutBackgroundColour: v('--raised'), flyoutForegroundColour: v('--muted'), flyoutOpacity: 0.96,
+        scrollbarColour: v('--line-2'), insertionMarkerColour: v('--ink'), insertionMarkerOpacity: 0.3,
       },
-      fontStyle: { family: 'Inter, sans-serif', size: 11 },
+      fontStyle: { family: 'Archivo, sans-serif', size: 11 },
     });
   };
   const ws = B.inject(host, { toolbox: TOOLBOX, theme: makeTheme(), renderer: 'zelos', trashcan: !readOnly, readOnly, media: BASE + 'media/', zoom: { controls: true, wheel: true, startScale: 0.75 },
-    grid: { spacing: 24, length: 2, colour: '#8a7a6a55', snap: true }, move: { scrollbars: true, drag: true, wheel: false } });
+    grid: { spacing: 24, length: 2, colour: '#7d958955', snap: true }, move: { scrollbars: true, drag: true, wheel: false } });
   const onTheme = () => ws.setTheme(makeTheme());
   window.addEventListener('themechange', onTheme);
   const gen = makeGenerator(B);

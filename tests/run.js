@@ -1021,6 +1021,29 @@ await test('dialogs: labelled, focus starts inside, Tab wraps, Escape returns fo
   return 'role=dialog, focus trapped and restored; Enter/Space press tiles';
 });
 
+await test('contrast: every text/background token pair passes AA in both themes', async () => {
+  const css = await (await fetch('../css/app.css')).text();
+  const block = (sel) => {
+    const i = css.indexOf(sel + ' {'); if (i < 0) throw new Error(`no ${sel} block`);
+    const body = css.slice(i, css.indexOf('}', i));
+    return Object.fromEntries([...body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1], m[2]]));
+  };
+  const dark = block(':root'), light = { ...dark, ...block(':root[data-theme="light"]') };
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const AA = [['ink', 'paper'], ['ink', 'paper-2'], ['muted', 'paper'], ['muted', 'paper-2'], ['tape-ink', 'tape'], ['mat-text', 'mat'], ['wire', 'paper'], ['ok', 'paper'], ['link', 'paper']];
+  const failures = [];
+  for (const [name, t] of [['dark', dark], ['light', light]]) {
+    for (const [fg, bg] of AA) {
+      if (!t[fg] || !t[bg]) { failures.push(`${name} missing --${!t[fg] ? fg : bg}`); continue; }
+      const r = ratio(t[fg], t[bg]); if (r < 4.5) failures.push(`${name} ${fg}/${bg} ${r.toFixed(2)}`);
+    }
+    if (t.tape && t.mat && ratio(t.tape, t.mat) < 3) failures.push(`${name} tape/mat ${ratio(t.tape, t.mat).toFixed(2)}`);
+  }
+  eq(failures, []);
+  return '9 text pairs + tape on mat, light and dark';
+});
+
 // ---------------------------------------------------------------- report
 const pass = results.filter((r) => r.ok).length;
 out.innerHTML = `${pass}/${results.length} passed\n\n` + results.map((r) => `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> ${r.name}${r.detail ? `  —  ${String(r.detail).replace(/</g, '&lt;')}` : ''}`).join('\n');

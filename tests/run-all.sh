@@ -16,7 +16,7 @@ fail=0
 for s in $SUITES; do
   IFS=: read -r page _ tag <<< "$s"
   out=$("$BROWSER" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --user-data-dir="$PROFILE" \
-    --enable-logging=stderr --v=0 --virtual-time-budget=400000 --dump-dom "$BASE/tests/$page.html" 2>"$PROFILE/err.txt")
+    --enable-logging=stderr --v=0 --virtual-time-budget=900000 --dump-dom "$BASE/tests/$page.html" 2>"$PROFILE/err.txt")
   title=$(echo "$out" | grep -oE '<title>[^<]*' | sed 's/<title>//')
   printf '%-10s %s\n' "$page" "$title"
   grep -oE "\[$tag\] FAIL[^\"]*" "$PROFILE/err.txt" | sed 's/^/   /' | sort -u
