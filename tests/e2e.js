@@ -134,15 +134,28 @@ await step('undo / redo boolean', async () => {
   await click('button[title^="Redo"]');
   await until(() => $$('.olist > div').length === 1, 3000, 'redo');
 });
-await step('build screen: tabs and a separate 3D printing section', async () => {
+await step('build screen: tabs and a 3D printing drop-down', async () => {
   const tabs = $$('.cat-tabs button').map((b) => b.textContent.trim());
   if (tabs.join(',') !== 'Shapes,Mechanical,Electronics') throw new Error(`tabs: ${tabs.join(',')}`);
-  const sec = await until(() => byText('.ed-left .sec h4', '3D printing')?.closest('.sec'), 3000, '3D printing section');
-  if (!sec.classList.contains('print-sec')) throw new Error('3D printing section has no .print-sec');
-  if (![...sec.querySelectorAll('.part')].some((p) => p.textContent.includes('Spur gear'))) throw new Error('no Spur gear in the 3D printing section');
-  if (!sec.querySelector('.dropzone') || !byText('.print-sec button', 'Find parts online')) throw new Error('upload or online search missing from 3D printing');
-  const tile = $('.parts .part'), svg = tile.querySelector('svg.icon');
-  if (tile.getBoundingClientRect().width < 100 || svg.getBoundingClientRect().width < 28) throw new Error(`tile ${Math.round(tile.getBoundingClientRect().width)}px, icon ${Math.round(svg.getBoundingClientRect().width)}px`);
+  const tb = $('.cat-tabs button').getBoundingClientRect();
+  if (tb.height < 36 || parseFloat(getComputedStyle($('.cat-tabs button')).fontSize) < 13) throw new Error(`tabs too small: ${Math.round(tb.height)}px tall`);
+  const sec = await until(() => $('.ed-left .print-sec'), 3000, '3D printing section');
+  const head = sec.querySelector('button.print-toggle');
+  if (!head || !head.textContent.includes('3D printing')) throw new Error('no 3D printing drop-down button');
+  if (head.getAttribute('aria-expanded') !== 'false' || sec.querySelector('.part')) throw new Error('3D printing should start closed');
+  head.click(); await sleep(100);
+  const open = $('.ed-left .print-sec');
+  if (open.querySelector('button.print-toggle').getAttribute('aria-expanded') !== 'true') throw new Error('did not open');
+  if (![...open.querySelectorAll('.part')].some((p) => p.textContent.includes('Spur gear'))) throw new Error('no Spur gear after opening');
+  if (!open.querySelector('.dropzone') || !byText('.print-sec button', 'Find parts online')) throw new Error('upload or online search missing from 3D printing');
+  [...$$('.parts-main .part')].find((p) => p.textContent.includes('Box')).click(); await sleep(150); // re-render keeps it open
+  if (!$('.print-sec .part')) throw new Error('3D printing closed again after adding a part');
+  $$('.olist > div').at(-1).dispatchEvent(new MouseEvent('click', { bubbles: true })); await sleep(100);
+  await click('.sel-bar button', 'Delete', { wait: 150 });
+  $('.print-sec button.print-toggle').click(); await sleep(100);
+  if ($('.print-sec .part')) throw new Error('did not close');
+  const tile = $('.parts-main .part'), svg = tile.querySelector('svg.icon');
+  if (tile.getBoundingClientRect().height < 60 || svg.getBoundingClientRect().width < 34) throw new Error(`tile ${Math.round(tile.getBoundingClientRect().height)}px tall, icon ${Math.round(svg.getBoundingClientRect().width)}px`);
 });
 await step('build screen: find a part', async () => {
   const box = $('.part-search');
@@ -258,6 +271,7 @@ await step('back to build restores scene; autosave stored content + thumbnail', 
 });
 await step('3D printing section: add gear, upload STL, change units, part STL export', async () => {
   const n0 = $$('.olist > div').length;
+  if ($('.print-toggle[aria-expanded="false"]')) { $('.print-toggle').click(); await sleep(100); }
   await click('.print-sec .part', 'Spur gear');
   await until(() => $$('.olist > div').length === n0 + 1, 3000, 'gear added');
   const teeth = $$('.ed-right .prop').find((p) => p.textContent.startsWith('Teeth'))?.querySelector('input');

@@ -42,7 +42,7 @@ await step('open editor, 3D printing section, "Find parts online" opens on Thing
   const row = await P.createProject({ title: 'Online test', content: { version: '1.1', objects: [] } });
   location.hash = `#/project/${row.id}`;
   await until(() => $('.ed canvas'), 8000, 'editor');
-  await until(() => $('.print-sec'), 3000, '3D printing section');
+  (await until(() => $('.print-toggle'), 3000, '3D printing section')).click();
   await click(await until(() => $('.tv-open'), 3000, 'find button'));
   await until(() => byText('.tv-sites button.on', 'Thingiverse'), 3000, 'thingiverse tab active');
 });

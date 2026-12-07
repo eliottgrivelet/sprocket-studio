@@ -29,7 +29,7 @@ if (q.get('print')) {
   location.hash = `#/project/${row.id}`;
   for (let i = 0; i < 100 && !document.querySelector('.ed canvas'); i++) await sleep(100);
   await sleep(300);
-  // the 3D printing section is always shown in Build; nothing to open
+  document.querySelector('.print-toggle[aria-expanded="false"]')?.click(); // open the 3D printing drop-down
   await sleep(200);
   [...document.querySelectorAll('.olist > div')].find((d) => d.textContent.includes(q.get('select') || meta.name))?.click();
 }
@@ -74,6 +74,7 @@ if (q.get('claw')) { // stepper + gripper demo
 }
 if (q.get('tv')) { // Thingiverse window (run against the mock server on :5175)
   const click = (el) => el?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  click(document.querySelector('.print-toggle[aria-expanded="false"]')); await sleep(100);
   click([...document.querySelectorAll('.tv-open')][0]);
   for (let i = 0; i < 50 && !document.querySelector('.tv-body input[placeholder^="Search"]'); i++) await sleep(100);
   const s = document.querySelector('.tv-body input[placeholder^="Search"]');

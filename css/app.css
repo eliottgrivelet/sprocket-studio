@@ -617,7 +617,6 @@ h2.h3 { font-size: 1.17em; }
 .ed-left .part .pi { margin: 0; flex: none; }
 .ed-left .part .pl { min-width: 0; overflow-wrap: normal; hyphens: manual; }
 .parts-none { grid-column: 1 / -1; padding: 6px 2px; }
-.print-sec h4 { justify-content: flex-start; gap: 7px; }
 .print-sec h5 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); font-weight: 700; }
 .toolbar-float .tb-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line); }
 .toolbar-float .view-btn { padding-left: 9px; padding-right: 9px; font-size: 12.5px; }
@@ -633,3 +632,18 @@ h2.h3 { font-size: 1.17em; }
 }
 /* mid-width screens: the editor top bar ran out of room and clipped its last buttons */
 @media (min-width: 901px) and (max-width: 1180px) { .ed-top { gap: 6px; } .ed-top .title-input { width: 150px; } }
+
+/* Parts tabs: big, full-width buttons; bigger part tiles */
+.ed-left .cat-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+.ed-left .cat-tabs button { min-height: 40px; padding: 8px 4px; font-size: 13.5px; font-weight: 650; border-radius: var(--radius); color: var(--muted); }
+.ed-left .cat-tabs button.on { background: var(--raised); color: var(--ink); border-color: var(--tape); box-shadow: inset 0 -2px 0 var(--tape); }
+.ed-left .cat-tabs button:hover:not(.on) { background: var(--hover); color: var(--ink); }
+.ed-left .part { min-height: 66px; font-size: 14px; }
+/* 3D printing drop-down */
+.print-toggle { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 46px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--raised); color: var(--ink); font: inherit; font-family: var(--display); font-weight: 750; font-size: 14px; cursor: pointer; text-align: left; }
+.print-toggle:hover { background: var(--hover); }
+.print-toggle .tiny { font-family: var(--body, inherit); font-weight: 500; }
+.print-toggle .chev { line-height: 0; transition: transform .15s; }
+.print-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.print-sec.open .print-toggle { margin-bottom: 10px; }
