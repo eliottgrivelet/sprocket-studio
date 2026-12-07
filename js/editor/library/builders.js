@@ -212,6 +212,7 @@ export const BUILDERS = {
       if (style === 'flange') out.push(M(cyl(mmv(T.washer) / 2, mmv(0.8), 28), m, [0, mmv(0.4), 0]));
     } else if (style === 'carriage') out.push(M(new THREE.SphereGeometry(hd * 1.2 / 2, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.4, 1), m), M(box(d, d, d), m, [0, -d / 2, 0]));
     else if (style === 'shoulder') out.push(M(cyl(hd / 2, hh, 24), m, [0, hh / 2, 0]), M(cyl(d * 0.67, L * 0.6, 16), m, [0, -L * 0.3, 0]));
+    else if (style === 'set') { /* no head: a grub screw */ }
     else if (style === 'tiny') out.push(M(cyl(d * 0.9, d * 0.7, 16), m, [0, d * 0.35, 0]));
     return out;
   },

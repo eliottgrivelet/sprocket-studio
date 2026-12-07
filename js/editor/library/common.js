@@ -28,3 +28,5 @@ export const part = (group) => (id, label, kind, p = {}, specs = [], extra = {})
   ({ id, label, group, kind, p, specs: typeof specs === 'function' ? specs : () => specs, material: 'steel', ...extra });
 // Choice list from [value, label, patch] triples written as 'value:label' strings with one patch key
 export const opt = (key, rows) => rows.map(([v, l, x]) => [v, l, x == null ? {} : { [key]: x }]);
+// Electronics entry: like part(), but weighed as circuit board unless a material is given
+export const epart = (group) => { const P = part(group); return (id, label, kind, p, specs, extra = {}) => P(id, label, kind, p, specs, { material: 'fibreglass', ...extra }); };

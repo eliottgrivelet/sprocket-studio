@@ -1,0 +1,50 @@
+// Microcontrollers, computers, industrial controllers, expansion, wired and wireless links.
+import { epart } from './common.js';
+
+const C = epart('controllers'), R = epart('radio');
+const mod = (P) => (id, label, p, specs, tags, x = {}) => P(id, label, 'board', p, specs, { tags, mass: 0.005, ...x });
+const cm = mod(C), rm = mod(R);
+
+export default [
+  cm('arduino_nano', 'Arduino Nano', { x: 45, z: 18, chip: 7, usb: true, header: 15, pcb: 'blue' }, [['Chip', 'ATmega328P'], ['Logic', '5 V'], ['Pins', '14 digital, 8 analog']], 'nano,arduino,atmega328'),
+  cm('pi_pico', 'Raspberry Pi Pico', { x: 51, z: 21, chip: 7, usb: true, header: 20 }, [['Chip', 'RP2040, dual core'], ['Logic', '3.3 V'], ['Wireless', 'Pico W has Wi-Fi']], 'rp2040,pico,pico w'),
+  cm('stm32_board', 'STM32 board', { x: 53, z: 22, chip: 7, usb: true, header: 20, pcb: 'blue' }, [['Chip', 'STM32F411 (Black Pill)'], ['Logic', '3.3 V']], 'black pill,blue pill,nucleo,stm32'),
+  cm('teensy', 'Teensy 4.1', { x: 61, z: 18, chip: 10, usb: true, header: 24 }, [['Chip', '600 MHz ARM Cortex-M7'], ['Logic', '3.3 V']], 'teensy,fast microcontroller'),
+  cm('raspberry_pi', 'Raspberry Pi', { x: 85, z: 56, chip: 14, usb: true, header: 20, sink: 14 }, (p) => [['Model', p.size], ['Runs', 'Linux, Python, ROS'], ['Power', '5 V 3–5 A (USB-C)']], 'sbc,raspberry pi 4,raspberry pi 5,linux computer', { opts: { size: [['Pi 5', 'Pi 5'], ['Pi 4', 'Pi 4'], ['Zero 2 W', 'Zero 2 W', { x: 65, z: 30, sink: 0 }]] }, mass: 0.046 }),
+  cm('jetson', 'NVIDIA Jetson', { x: 100, z: 80, sink: 60, usb: true }, [['Use', 'AI vision on the robot'], ['Power', '7–25 W']], 'jetson nano,jetson orin,ai computer,gpu', { mass: 0.17 }),
+  cm('beaglebone', 'BeagleBone', { x: 86, z: 54, chip: 12, header: 23, pcb: 'black' }, [['Runs', 'Linux'], ['Extra', 'real-time PRU cores']], 'beaglebone black,sbc', { mass: 0.04 }),
+  C('plc', 'Compact PLC', 'device', { x: 90, y: 60, z: 90, din: true, screw: 10, face: '#0b1220' }, [['I/O', '8 in, 6 out'], ['Programmed in', 'ladder logic']], { material: 'abs', color: '#e5e7eb', mass: 0.3, tags: 'plc,programmable logic controller' }),
+  C('remote_io', 'Remote I/O module', 'device', { x: 25, y: 90, z: 70, din: true, screw: 8 }, [['Bus', 'Modbus / EtherCAT']], { material: 'abs', color: '#e5e7eb', mass: 0.12, tags: 'io module,fieldbus' }),
+  C('motion_controller', 'Motion controller', 'device', { x: 120, y: 30, z: 90, screw: 12, face: '#0b1220' }, [['Axes', '4 coordinated']], { material: 'aluminium', color: '#a1a1aa', mass: 0.4, tags: 'motion control card' }),
+  C('industrial_pc', 'Embedded industrial PC', 'device', { x: 150, y: 50, z: 110, metal: true }, [['Cooling', 'fanless'], ['Supply', '9–36 V']], { material: 'aluminium', color: '#27272a', mass: 1.2, tags: 'ipc,fanless pc' }),
+  cm('gpio_expander', 'GPIO expander', { x: 25, z: 20, chip: 6, header: 10, pcb: 'purple' }, [['Adds', '16 pins'], ['Interface', 'I2C (MCP23017)']], 'mcp23017,io expander,pcf8574'),
+  cm('adc_board', 'ADC board', { x: 28, z: 18, chip: 4, header: 10, pcb: 'blue' }, [['Channels', '4 × 16-bit'], ['Interface', 'I2C (ADS1115)']], 'ads1115,analog to digital,adc'),
+  cm('dac_board', 'DAC board', { x: 20, z: 15, chip: 3, header: 6, pcb: 'purple' }, [['Output', '12-bit analog voltage'], ['Interface', 'I2C (MCP4725)']], 'mcp4725,digital to analog,dac'),
+  cm('i2c_mux', 'I2C multiplexer', { x: 30, z: 20, chip: 5, header: 12, pcb: 'blue' }, [['Channels', '8 (TCA9548A)'], ['Use', 'several sensors with the same address']], 'tca9548a,bus multiplexer'),
+  cm('rtc_module', 'Real-time clock', { x: 38, z: 22, chip: 6, header: 6, coil: 9 }, [['Part', 'DS3231'], ['Keeps time', 'with a coin cell']], 'ds3231,clock,rtc'),
+  cm('watchdog', 'Watchdog module', { x: 20, z: 15, chip: 4, header: 4 }, [['Resets', 'the controller if the code hangs']], 'watchdog timer,auto reset'),
+  C('microsd', 'microSD card', 'pack', { x: 15, y: 1, z: 11 }, (p) => [['Size', p.size]], { opts: { size: [['32 GB', '32 GB'], ['64 GB', '64 GB'], ['128 GB', '128 GB']] }, material: 'abs', color: '#1e293b', mass: 0.0005, tags: 'sd card,storage' }),
+  C('ssd', 'SSD', 'pack', { x: 80, y: 2.5, z: 22, label: '#f8fafc' }, [['Size', 'M.2 2280, 256 GB']], { material: 'fibreglass', color: '#18181b', mass: 0.008, tags: 'nvme,storage,m.2' }),
+  cm('usb_serial', 'USB-to-serial adapter', { x: 35, z: 16, chip: 5, usb: true, header: 6, pcb: 'red' }, [['Chip', 'CP2102 / CH340 / FTDI'], ['Logic', '3.3 V or 5 V']], 'ftdi,uart adapter,ch340,programmer'),
+  C('usb_hub', 'USB hub', 'pack', { x: 70, y: 12, z: 25, leads: true }, [['Ports', '4 × USB 3']], { material: 'abs', color: '#18181b', mass: 0.04, tags: 'usb splitter' }),
+  cm('rs485', 'RS-485 transceiver', { x: 44, z: 14, chip: 5, terminal: 3, header: 4, pcb: 'blue' }, [['Range', 'up to 1200 m'], ['Use', 'Modbus, long cables']], 'max485,rs485,modbus'),
+  cm('can_transceiver', 'CAN transceiver', { x: 40, z: 28, chip: 5, terminal: 2, header: 7, pcb: 'blue' }, [['Part', 'MCP2515 + TJA1050'], ['Bus', 'CAN 2.0, 1 Mbit/s']], 'can bus,mcp2515,sn65hvd230'),
+  C('usb_can', 'USB-to-CAN adapter', 'pack', { x: 60, y: 15, z: 25, leads: true }, [['Works with', 'SocketCAN / Linux']], { material: 'abs', color: '#18181b', mass: 0.04, tags: 'canable,can adapter' }),
+  C('can_terminator', 'CAN terminator', 'connector', { pins: 2, h: 6, d: 8 }, [['Value', '120 Ω'], ['Fit', 'one at each end of the bus']], { material: 'abs', color: '#18181b', mass: 0.002, tags: 'termination resistor' }),
+  C('ethernet_switch', 'Ethernet switch', 'device', { x: 100, y: 25, z: 70, metal: true }, [['Ports', '5 × gigabit'], ['Supply', '12 V']], { material: 'aluminium', color: '#27272a', mass: 0.25, tags: 'network switch,lan' }),
+  rm('wifi_module', 'Wi-Fi module', { x: 25, z: 18, chip: 12, header: 4, antenna: true, pcb: 'black' }, [['Part', 'ESP-01 / ESP8266'], ['Talks', 'AT commands over serial']], 'esp8266,esp-01,wifi'),
+  rm('bluetooth_module', 'Bluetooth module', { x: 37, z: 16, chip: 12, header: 6, pcb: 'blue' }, [['Part', 'HC-05 / HM-10'], ['Talks', 'serial over Bluetooth']], 'hc-05,hc-06,hm-10,ble'),
+  R('rc_receiver', 'RC receiver', 'pack', { x: 35, y: 12, z: 22, leads: true }, [['Channels', '8'], ['Output', 'PWM, PPM, SBUS or CRSF']], { material: 'abs', color: '#18181b', mass: 0.01, tags: 'receiver,radio receiver,elrs,sbus,crsf' }),
+  R('rc_transmitter', 'RC transmitter', 'device', { x: 180, y: 70, z: 120, knobs: 2, face: '#0b1220' }, [['Channels', '8–16'], ['Range', '1 km+']], { material: 'abs', color: '#18181b', mass: 0.5, tags: 'radio controller,transmitter,handset' }),
+  rm('telemetry_radio', 'Telemetry radio', { x: 50, z: 27, chip: 10, usb: true, antenna: true, pcb: 'black' }, [['Band', '433 or 915 MHz'], ['Protocol', 'MAVLink']], 'sik radio,3dr radio,telemetry'),
+  rm('lora_module', 'LoRa module', { x: 25, z: 25, chip: 16, header: 8, antenna: true, pcb: 'blue' }, [['Range', 'several km'], ['Speed', 'slow, tiny messages']], 'lora,sx1276,rfm95'),
+  rm('cellular_modem', 'Cellular modem', { x: 40, z: 30, chip: 18, header: 8, antenna: true, pcb: 'red' }, [['Network', '4G LTE-M'], ['Needs', 'a SIM card']], 'sim7600,4g,gsm,lte'),
+  R('antenna', 'Antenna', 'can', { d: 10, length: 100, plastic: true }, (p) => [['Type', { wifi: '2.4 GHz Wi-Fi', gnss: 'GNSS (GPS) active', cable: 'u.FL to SMA cable' }[p.kind]]], { opts: { kind: [['wifi', 'Wi-Fi / Bluetooth'], ['gnss', 'GNSS (GPS)', { d: 30, length: 10 }], ['cable', 'Antenna cable', { d: 2, length: 150 }]] }, material: 'abs', color: '#18181b', mass: 0.01, tags: 'sma,u.fl,coax,gps antenna,antenna cable' }),
+  cm('breakout_board', 'Breakout board', { x: 20, z: 20, chip: 4, header: 8, pcb: 'purple' }, [['Turns', 'a tiny chip into 2.54 mm pins']], 'breakout,adapter board'),
+  cm('protocol_converter', 'Protocol converter', { x: 40, z: 25, chip: 6, terminal: 3, header: 4 }, [['Converts', 'e.g. TTL ⇄ RS-232, I2C ⇄ UART']], 'rs232,converter'),
+  C('panel_usb', 'Panel-mount extension', 'connector', { round: 18 }, (p) => [['Type', p.kind === 'rj45' ? 'RJ45 Ethernet coupler' : 'USB panel extension']], { opts: { kind: [['usb', 'USB'], ['rj45', 'RJ45 coupler']] }, material: 'abs', color: '#18181b', mass: 0.02, tags: 'panel mount usb,rj45 coupler,interface collar' }),
+  C('cable_adapter', 'Cable adapter', 'connector', { pins: 4, h: 6, d: 12 }, [['Examples', 'USB-C to micro, USB-A to C']], { material: 'abs', color: '#18181b', mass: 0.005, tags: 'adapter,dongle' }),
+  cm('swd_probe', 'Debug probe', { x: 50, z: 20, chip: 8, usb: true, header: 10, pcb: 'black' }, (p) => [['Type', p.kind === 'jtag' ? 'JTAG' : 'SWD (ARM)']], 'st-link,j-link,picoprobe,debugger', { opts: { kind: [['swd', 'SWD'], ['jtag', 'JTAG']] } }),
+  cm('flight_controller', 'Flight controller', { x: 36, z: 36, chip: 7, usb: true, header: 8, pcb: 'black' }, [['Runs', 'Betaflight / ArduPilot / PX4'], ['Has', 'IMU, barometer, OSD']], 'fc,pixhawk-style,drone controller,ardupilot,px4'),
+  cm('daq', 'Data acquisition box', { x: 80, z: 60, chip: 10, terminal: 8, usb: true }, [['Channels', '8 analog'], ['Rate', '10 kS/s']], 'daq,data logger,test stand'),
+];
