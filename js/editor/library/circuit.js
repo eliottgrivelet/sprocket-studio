@@ -14,7 +14,7 @@ export default [
   c('resistor', 'Resistor', { bands: BANDS[1000] }, (p) => [['Value', ohms(p.size)], ['Power', '¼ W']], 'resistor,ohm,pull-up', { opts: { size: [220, 1000, 10000, 100000].map((v) => [v, ohms(v), { bands: BANDS[v] }]) }, color: '#e5d3b3' }),
   P('trimpot', 'Trimmer potentiometer', 'board', { x: 10, z: 10, pcb: '#2563eb', knob: 3 }, [['Value', '10 kΩ'], ['Turns', '1 or 25']], { mass: 0.0005, color: '#f8fafc', tags: 'trimmer,preset,3296' }),
   c('ceramic_cap', 'Ceramic capacitor', { kind: 'disc', size: 4 }, [['Value', '100 nF'], ['Use', 'next to every chip\'s power pin']], 'decoupling capacitor,104', { color: '#eab308' }),
-  c('electrolytic_cap', 'Electrolytic capacitor', { kind: 'cap', size: 8 }, (p) => [['Value', p.size], ['Watch', 'polarity: stripe is negative']], 'bulk capacitor,electrolytic', { opts: { size: [['10 µF', '10 µF', { size: 5 }], ['100 µF', '100 µF', { size: 6 }], ['1000 µF', '1000 µF', { size: 10 }]] }, color: '#1e3a8a' }),
+  c('electrolytic_cap', 'Electrolytic capacitor', { pkg: 'cap' }, (p) => [['Value', p.size], ['Watch', 'polarity: stripe is negative']], 'bulk capacitor,electrolytic', { opts: { size: [['10 µF', '10 µF', { d: 5 }], ['100 µF', '100 µF', { d: 6 }], ['1000 µF', '1000 µF', { d: 10 }]] }, color: '#1e3a8a' }),
   c('film_cap', 'Film capacitor', { kind: 'disc', size: 7 }, [['Value', '1 µF'], ['Type', 'polyester']], 'mkt,polyester capacitor', { color: '#ef4444' }),
   c('inductor', 'Inductor', { kind: 'inductor', size: 8 }, [['Value', '100 µH']], 'choke,coil'),
   c('shunt', 'Current shunt', { size: 10, bands: [] }, [['Value', '0.01 Ω'], ['Use', 'measure current by voltage drop']], 'shunt resistor,sense resistor', { color: '#d4d4d8', material: 'brass' }),

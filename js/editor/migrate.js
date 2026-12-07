@@ -3,7 +3,7 @@
 // December 2026: any part the catalog no longer knows becomes a plain box of about
 // the same size, so the robot still opens and keeps its shape. Mutates and returns
 // `content`; running it twice changes nothing.
-import { CATALOG } from './catalog.js';
+import { CATALOG, sanitizeChoices } from './catalog.js';
 
 const FALLBACK = 0.04;
 
@@ -42,7 +42,8 @@ export function migrateContent(content) {
   const removed = new Set();
   if (Array.isArray(content.objects)) {
     content.objects = content.objects.map((o) => {
-      if (!o || CATALOG[o.type]) return o;
+      if (!o) return o;
+      if (CATALOG[o.type]) return CATALOG[o.type].library ? sanitizeChoices(o) : o;
       removed.add(o.id);
       // attach is dropped: a plain box can't turn with a motor shaft, so it rides on the body
       const { attach, props, pins, ...rest } = o;

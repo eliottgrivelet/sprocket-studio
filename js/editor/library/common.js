@@ -10,9 +10,9 @@ export const thread = (p) => `${p.size} × ${PITCH[p.size] ?? ''} mm`;
 export const mm = (v) => `${Math.round(v * 10) / 10} mm`;
 export const cmOf = (m) => `${Math.round(m * 1000)} mm`;
 
-export const hexKey = (p) => `${METRIC[p.size].key} mm hex key`;
-export const buttonKey = (p) => `${METRIC[p.size].btnKey} mm hex key`;
-export const spanner = (p) => `${METRIC[p.size].nut} mm spanner or nut driver`;
+export const hexKey = (p) => `${(METRIC[p.size] || METRIC.M3).key} mm hex key`;
+export const buttonKey = (p) => `${(METRIC[p.size] || METRIC.M3).btnKey} mm hex key`;
+export const spanner = (p) => `${(METRIC[p.size] || METRIC.M3).nut} mm spanner or nut driver`;
 
 // Spec sheet rows for metric fasteners (section 20: thread size and pitch, length, head style, material, mating hardware)
 export const fastenerSpecs = (head) => (p) => [

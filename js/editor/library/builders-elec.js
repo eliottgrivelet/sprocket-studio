@@ -50,7 +50,7 @@ export const ELEC_BUILDERS = {
   },
   // through-hole components lying on X
   component(p, c) {
-    const s = mmv(p.size || 6), lead = (y = 0, z = 0) => M(cyl(mmv(0.3), s * 2.2, 6), metal('#d4d4d8'), [0, y, z], X);
+    const s = mmv(p.d || p.size || 6), lead = (y = 0, z = 0) => M(cyl(mmv(0.3), s * 2.2, 6), metal('#d4d4d8'), [0, y, z], X);
     switch (p.pkg || p.kind) {
       case 'cap': return [M(cyl(s / 2, s * 1.6, 20), mat(c), [0, s * 0.8 + mmv(2), 0]), M(cyl(mmv(0.3), mmv(4), 6), metal('#d4d4d8'), [-s * 0.2, mmv(1), 0]), M(cyl(mmv(0.3), mmv(4), 6), metal('#d4d4d8'), [s * 0.2, mmv(1), 0])];
       case 'disc': return [M(cyl(s / 2, s * 0.3, 20), mat(c), [0, s / 2 + mmv(3), 0], [Math.PI / 2, 0, 0]), M(box(s * 0.4, mmv(4), mmv(0.6)), metal('#d4d4d8'), [0, mmv(2), 0])];
@@ -101,11 +101,12 @@ export const ELEC_BUILDERS = {
   },
   // round panel part: e-stop, panel light, selector, beacon, buzzer, speaker, mic
   round(p, c) {
+    const kind = p.style || p.kind;
     const d = mmv(p.d || 22), out = [M(cyl(d / 2, mmv(p.h || 8), 28), mat(p.base || '#18181b'), [0, mmv(p.h || 8) / 2, 0])];
-    if (p.kind === 'mushroom') out.push(M(new THREE.SphereGeometry(d * 0.8, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.5, 1), mat(c), [0, mmv(p.h || 8), 0]));
-    else if (p.kind === 'dome') out.push(M(new THREE.SphereGeometry(d / 2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(c, { transparent: true, opacity: 0.85 }), [0, mmv(p.h || 8), 0]));
-    else if (p.kind === 'lever') out.push(M(box(d * 0.25, d * 0.5, d * 0.9), mat(c), [0, mmv(p.h || 8) + d * 0.25, 0]));
-    else if (p.kind === 'cone') out.push(M(cyl(d * 0.42, mmv(2), 28, d * 0.2), mat(c), [0, mmv(p.h || 8) + mmv(1), 0]));
+    if (kind === 'mushroom') out.push(M(new THREE.SphereGeometry(d * 0.8, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.5, 1), mat(c), [0, mmv(p.h || 8), 0]));
+    else if (kind === 'dome') out.push(M(new THREE.SphereGeometry(d / 2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(c, { transparent: true, opacity: 0.85 }), [0, mmv(p.h || 8), 0]));
+    else if (kind === 'lever') out.push(M(box(d * 0.25, d * 0.5, d * 0.9), mat(c), [0, mmv(p.h || 8) + d * 0.25, 0]));
+    else if (kind === 'cone') out.push(M(cyl(d * 0.42, mmv(2), 28, d * 0.2), mat(c), [0, mmv(p.h || 8) + mmv(1), 0]));
     else out.push(M(cyl(d * 0.42, mmv(3), 28), mat(c), [0, mmv(p.h || 8) + mmv(1.5), 0]));
     return out;
   },

@@ -1241,6 +1241,47 @@ await test('account button: first name and initial from any name', async () => {
     if (bad.length) throw new Error(bad.slice(0, 8).join('; '));
     return `${lib.length} parts`;
   });
+  await test('library: a choice never overwrites its own value, and every default is one of its options', () => {
+    const bad = [];
+    for (const d of lib) {
+      const p = newObject(d.type).params;
+      for (const [key, , kind, list] of d.paramSchema || []) {
+        if (kind !== 'choice') continue;
+        for (const [v, , patch] of list) if (patch && key in patch && String(patch[key]) !== String(v)) bad.push(`${d.type}.${key}=${v} patches ${key}=${patch[key]}`);
+        if (!list.some(([v]) => String(v) === String(p[key]))) bad.push(`${d.type}.${key} default ${p[key]} not an option`);
+      }
+    }
+    if (bad.length) throw new Error(bad.join('; '));
+  });
+  await test('library: a saved robot with unknown or missing choices still builds, lists and weighs', async () => {
+    const { migrateContent } = await import('../js/editor/migrate.js');
+    const { toolsFor, partsList } = await import('../js/editor/parts-list.js');
+    const objs = [['cap_screw', { size: 'M99' }], ['hex_nut', { size: undefined }], ['spur_gear', { teeth: 999 }], ['extrusion', { length: 'abc' }], ['ball_bearing', { seal: 'gold' }]]
+      .map(([t, bad], i) => { const o = newObject(t); o.id = `x${i}`; o.params = { ...o.params, ...bad }; if (bad.size === undefined && 'size' in bad) delete o.params.size; return o; });
+    const content = migrateContent({ objects: objs, electronics: { connections: {} } });
+    const bad = [];
+    for (const o of content.objects) {
+      try {
+        if (o.type !== objs.find((x) => x.id === o.id).type) { bad.push(`${o.id} was replaced`); continue; }
+        buildObject(o);
+        CATALOG[o.type].specs(o.params);
+        if (!Number.isFinite(massOf(o))) bad.push(`${o.type} mass`);
+      } catch (e) { bad.push(`${o.type}: ${e.message}`); }
+    }
+    try { toolsFor(content); partsList(content); } catch (e) { bad.push(`parts list: ${e.message}`); }
+    if (content.objects[0].params.size !== 'M3') bad.push(`cap_screw size ${content.objects[0].params.size}`);
+    if (bad.length) throw new Error(bad.join('; '));
+  });
+  await test('library: weight is finite even for unmigrated junk params', () => {
+    const o = newObject('extrusion'); o.params = { ...o.params, length: 'abc' };
+    const m = massOf(o);
+    if (!(Number.isFinite(m) && m > 0)) throw new Error(`mass ${m}`);
+  });
+  await test('library: every boat hull size weighs under 2 kg', () => {
+    const d = CATALOG.hull, out = [];
+    for (const [v] of d.paramSchema.find((r) => r[0] === 'size')[3]) { const m = massOf(pick(newObject('hull'), 'size', v)); if (!(m < 2)) out.push(`${v}: ${m.toFixed(1)} kg`); }
+    if (out.length) throw new Error(out.join(', '));
+  });
   await test('library: a size choice rebuilds the model and changes the mass', () => {
     const a = pick(pick(newObject('cap_screw'), 'size', 'M3'), 'length', 10), b = pick(pick(newObject('cap_screw'), 'size', 'M5'), 'length', 30);
     const sa = sizeOf(a), sb = sizeOf(b);
