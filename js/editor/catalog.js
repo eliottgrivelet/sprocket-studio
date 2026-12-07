@@ -497,6 +497,8 @@ for (const [type, d] of Object.entries(libraryDefs())) {
   CATALOG[type] = d;
 }
 export { worksInTest };
+// Is a part listed in this group? Popular also lists every library part that works in Test (it stays in its own group too).
+export const inGroup = (d, group) => d.group === group || (group === 'popular' && d.library && worksInTest(d));
 
 // Set a size/material style choice on a part: the value, its params patch, and (materials) colour.
 // A saved part whose choice values are missing or no longer offered (renamed, removed,

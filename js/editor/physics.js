@@ -195,7 +195,10 @@ export class Simulation {
       if (!others) riderOf.set(o.id, c.id);
     }
     const free = objs.filter((o) => !isAttached(o) && boxes.has(o.id) && !riderOf.has(o.id));
+    // a part resting on a load cell or force sensor is not glued to it: it has to press on it to be weighed
+    const weighs = (s, o) => { const d = CATALOG[s.type]?.sim; return (d?.in === 'load' || d?.from === 'force') && boxes.get(o.id).getCenter(new THREE.Vector3()).y > boxes.get(s.id).getCenter(new THREE.Vector3()).y; };
     for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) {
+      if (weighs(free[i], free[j]) || weighs(free[j], free[i])) continue;
       if (boxes.get(free[i].id).intersectsBox(boxes.get(free[j].id))) parent.set(find(free[i].id), find(free[j].id));
     }
     const clusters = new Map();
@@ -351,7 +354,8 @@ export class Simulation {
   // direction only (the rolling direction for omni, 45° to it for mecanum) and slide freely across it.
   applyGrip(dt) {
     if (this.gripWheels === undefined) {
-      this.gripWheels = [...this.parts.values()].filter((p) => CATALOG[p.obj.type]?.grip && p.body.isDynamic());
+      // only wheels a motor turns: a loose omni or mecanum wheel is fused to the chassis and works as a free caster
+      this.gripWheels = [...this.parts.values()].filter((p) => CATALOG[p.obj.type]?.grip && p.body.isDynamic() && this.bindings.some((b) => b.partObj === p.obj));
       let m = 0;
       for (const h of this.robotBodies) { const b = this.world.getRigidBody(h); if (b?.isDynamic()) m += b.mass(); }
       this.robotMass = m;
@@ -655,7 +659,8 @@ export class Simulation {
           if (other.translation().y <= y) return;
           this.world.contactPair(col, other, (m) => { for (let i = 0; i < m.numContacts(); i++) impulse += m.contactImpulse(i); });
         });
-        return (this.impulseToForce(impulse) / WORLDS[this.worldName].g) * 1000;
+        const slider = (this.potValues.get(o.id) ?? 0) * (parseFloat(o.params?.size) || 1) * 10; // Test panel: % of the cell's capacity
+        return (this.impulseToForce(impulse) / WORLDS[this.worldName].g) * 1000 + slider;
       }
     }
     return null;

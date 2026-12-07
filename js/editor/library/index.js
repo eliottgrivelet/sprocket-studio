@@ -112,7 +112,9 @@ function toDef(e) {
     ...(e.pins ? { pins: e.pins, sim: e.sim || {}, props: e.props } : e.sim ? { sim: e.sim } : {}), // a load cell senses without pins (its HX711 reads it)
     ...(e.motor ? { motor: typeof e.motor === 'function' ? e.motor(params) : e.motor, motorOf: typeof e.motor === 'function' ? e.motor : undefined } : {}),
     // every library wheel rolls and can go on a motor; omni and mecanum rollers grip one way only (physics.js)
-    ...(e.kind === 'wheel' ? { collider: 'wheel', attachable: true, grip: ['omni', 'mecanum'].includes(params.kind) ? params.kind : undefined } : {}),
+    // a swivel caster is not a drive wheel: it keeps its drawn shape and slides like a ball caster
+    ...(e.kind === 'wheel' && params.kind === 'caster' ? { friction: 0.05 } : {}),
+    ...(e.kind === 'wheel' && params.kind !== 'caster' ? { collider: 'wheel', attachable: true, grip: ['omni', 'mecanum'].includes(params.kind) ? params.kind : undefined } : {}),
     ...(e.attachable ? { attachable: true } : {}),
     ...(e.friction != null || (e.kind === 'wheel' && ['omni', 'mecanum'].includes(params.kind)) ? { friction: e.kind === 'wheel' && ['omni', 'mecanum'].includes(params.kind) ? 0 : e.friction } : {}),
     ...(e.thrust ? { thrust: e.thrust } : {}),

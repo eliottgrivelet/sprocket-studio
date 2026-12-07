@@ -7,7 +7,7 @@ import { editorTour, tourSeen } from '../ui/tour.js';
 import { h, clear, toast, download, popupMenu, pressable, modal } from '../ui/dom.js';
 import { partsList, partsListText, toolsFor } from './parts-list.js';
 import { stepStatus } from './steps.js';
-import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale, applyChoice, worksInTest, motorOf, isWheel, wheelDims } from './catalog.js';
+import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale, applyChoice, worksInTest, motorOf, isWheel, wheelDims, inGroup } from './catalog.js';
 import { LIBRARY_GROUPS } from './library/index.js';
 
 // Words a part can be found by: name, id, tags, group, and every size/material choice
@@ -30,6 +30,7 @@ import { migrateContent } from './migrate.js';
 import { ensureElectronics, validate, autoWire, wireables, boardOf, controllerOf, pinName } from './electronics.js';
 import { codeEditor } from './code-editor.js';
 import { SKETCHES } from './sketches.js';
+import { placeOnShaft, reseat } from './shaft.js';
 import { check } from './interpreter.js';
 import { WORLDS, TERRAINS } from './physics.js';
 
@@ -331,20 +332,6 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     view.setTransform(o);
   }
 
-  function placeOnShaft(wheel, motor) {
-    const md = motorOf(motor);
-    const mq = new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(motor.rotation.x), rad(motor.rotation.y), rad(motor.rotation.z), 'XYZ'));
-    const axis = new THREE.Vector3(...md.axis).applyQuaternion(mq);
-    const mount = new THREE.Vector3(...md.mount).applyQuaternion(mq).add(new THREE.Vector3(motor.position.x, motor.position.y, motor.position.z));
-    const p = mount.addScaledVector(axis, (wheelDims(wheel).w || 0.02) / 2 + 0.001);
-    wheel.position = { x: p.x, y: p.y, z: p.z };
-    // wheel's own axis is local +X: align it with the shaft
-    const wq = mq.clone();
-    if (md.axis[1] === 1) wq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2));
-    const e = new THREE.Euler().setFromQuaternion(wq, 'XYZ');
-    wheel.rotation = { x: r1(deg(e.x)), y: r1(deg(e.y)), z: r1(deg(e.z)) };
-  }
-
   function deleteSelected() {
     if (readOnly || !sel.length) return;
     const gone = new Set(sel);
@@ -453,7 +440,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       const groupedTab = () => {
         const wrap = [];
         for (const g of LIBRARY_GROUPS.filter((x) => x.category === catTab)) {
-          const defs = Object.values(CATALOG).filter((d) => d.category === catTab && d.group === g.id);
+          const defs = Object.values(CATALOG).filter((d) => d.category === catTab && inGroup(d, g.id));
           if (!defs.length) continue;
           const key = `${catTab}:${g.id}`, open = openGroups.has(key);
           const body = open ? h('div', { class: 'parts' }, ...defs.map((d) => tile(d))) : null;
@@ -681,7 +668,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
         s.addEventListener('change', () => {
           if (!applyChoice(o, key, s.value)) return;
           view.rebuild(o);
-          if (o.attach?.to) { const m = byId().get(o.attach.to); if (m && isWheel(o)) { placeOnShaft(o, m); view.setTransform(o); } }
+          for (const w of reseat(content, o)) view.setTransform(w); // a resized wheel or motor: wheels back on the shaft
           view.select(sel, { gizmo: !ro }); changed(); renderPanels();
         });
         sec.append(h('div', { class: 'prop' }, label, s));
@@ -690,7 +677,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       const [k, suffix, step] = UI[unit];
       sec.append(h('div', { class: 'prop' }, suffix ? `${label} (${suffix})` : label, num(Math.round(o.params[key] * k * 100) / 100, (v) => {
         o.params[key] = unit === 'count' ? Math.max(1, Math.round(v)) : Math.max(unit === 'pct' ? 0.01 : 0.0002, v / k); view.rebuild(o);
-        if (o.attach?.to) { const m = byId().get(o.attach.to); if (m && isWheel(o)) { placeOnShaft(o, m); view.setTransform(o); } }
+        for (const w of reseat(content, o)) view.setTransform(w);
         view.select(sel, { gizmo: !ro }); changed();
       })));
     }
@@ -938,12 +925,13 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       }
       left.append(h('div', { class: 'sec' }, h('h4', null, 'IR remote'), pad, h('div', { class: 'tiny', style: { marginTop: '6px' } }, 'Or use the arrow keys, Enter (OK) and 0–9.')));
     }
-    const sliders = content.objects.filter((o) => o.type === 'potentiometer' || simIn(o) === 'slider');
+    const sliders = content.objects.filter((o) => o.type === 'potentiometer' || simIn(o) === 'slider' || simIn(o) === 'load');
     if (sliders.length) left.append(h('div', { class: 'sec' }, h('h4', null, 'Knobs and sliders'), ...sliders.map((o) => {
       const val = h('span', { class: 'tiny' });
-      const start = potState.get(o.id) ?? o.props?.start ?? CATALOG[o.type].sim?.start ?? 50;
-      const sl = h('input', { type: 'range', min: 0, max: 100, step: 1, value: start, style: { width: '100%' }, 'aria-label': o.name });
-      const upd = () => { potState.set(o.id, +sl.value); val.textContent = ` ${sl.value}%`; refreshPins(); };
+      const load = simIn(o) === 'load', kg = parseFloat(o.params?.size) || 1; // load cell: weight on it, as % of its capacity
+      const start = potState.get(o.id) ?? (load ? 0 : o.props?.start ?? CATALOG[o.type].sim?.start ?? 50);
+      const sl = h('input', { type: 'range', min: 0, max: 100, step: 1, value: start, style: { width: '100%' }, 'aria-label': load ? `${o.name} weight` : o.name });
+      const upd = () => { potState.set(o.id, +sl.value); val.textContent = load ? ` ${Math.round(sl.value * kg * 10)} g on it` : ` ${sl.value}%`; refreshPins(); };
       sl.addEventListener('input', upd); upd();
       return h('label', { class: 'field', style: { marginBottom: '6px' } }, h('span', null, o.name, CATALOG[o.type].sim?.label ? ` (${CATALOG[o.type].sim.label.toLowerCase()})` : '', val), sl);
     })));
