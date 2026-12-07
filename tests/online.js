@@ -37,12 +37,12 @@ await step('Thingiverse client: not connected, search refuses', async () => {
   if (code !== 'not_configured') throw new Error(`code ${code}`);
 });
 
-await step('open editor, Print tab, "Find parts online" opens on Thingiverse', async () => {
+await step('open editor, 3D printing section, "Find parts online" opens on Thingiverse', async () => {
   await auth.signUp({ name: 'Tess', email: 'tess@example.com', password: 'password123' });
   const row = await P.createProject({ title: 'Online test', content: { version: '1.1', objects: [] } });
   location.hash = `#/project/${row.id}`;
   await until(() => $('.ed canvas'), 8000, 'editor');
-  await click(await until(() => byText('.cat-tabs button', 'Print'), 3000, 'print tab'));
+  await until(() => $('.print-sec'), 3000, '3D printing section');
   await click(await until(() => $('.tv-open'), 3000, 'find button'));
   await until(() => byText('.tv-sites button.on', 'Thingiverse'), 3000, 'thingiverse tab active');
 });

@@ -472,8 +472,8 @@ export const CATALOG = {
 
 export const CATEGORIES = [
   { id: 'shapes', label: 'Shapes' },
-  { id: 'mechanical', label: 'Mech' },
-  { id: 'electronics', label: 'Elec' },
+  { id: 'mechanical', label: 'Mechanical' },
+  { id: 'electronics', label: 'Electronics' },
   { id: 'print', label: '3D print' },
 ];
 
