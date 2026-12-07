@@ -31,7 +31,7 @@ function lineFollower() {
     newObject('ir_sensor', { id: 'lf_irr', name: 'IR right', position: P(-0.009, 0.0432, 0.07) }),
   );
   return {
-    title: 'Line Follower', description: 'Two IR sensors keep it on the black loop. Simulate on the Line track.',
+    title: 'Line Follower', description: 'Two IR sensors keep it on the black loop. Test it on the line track.',
     content: { version: '1.1', objects: objs, settings: { world: 'earth', terrain: 'line', gridVisible: true },
       electronics: { controller: 'lf_uno', codeMode: 'code', code: SKETCHES.line.code,
         connections: { ...motorPins('lf'), lf_irl: { OUT: 2 }, lf_irr: { OUT: 3 } } } },

@@ -15,7 +15,7 @@ async function until(fn, ms = 8000, what = 'condition') {
 // wait up to N animation frames (headless Edge can throttle frames to ~1/s, so time-based waits on the sim are flaky)
 async function untilFrames(fn, frames, what) {
   for (let i = 0; i < frames; i++) { const v = fn(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); }
-  throw new Error(`timed out after  frames waiting for `);
+  throw new Error(`timed out after ${frames} frames waiting for ${what}`);
 }
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -120,14 +120,14 @@ await step('electronics: add Arduino + LED, auto-wire validates', async () => {
   await click('.cat-tabs button', 'Elec');
   await click('.part', 'Arduino Uno');
   await click('.part', 'LED');
-  await click('.modes button', 'WIRING');
+  await click('.modes button', 'Wire');
   await until(() => byText('button', 'Auto-wire'));
   await click('button', 'Auto-wire');
   await until(() => $('.check.ok'), 3000, 'wired ok');
   return $('.check').textContent;
 });
 await step('block coding loads + generates code', async () => {
-  await click('.modes button', 'CODE');
+  await click('.modes button', 'Code');
   await click('.tabs button', 'Blocks', { wait: 300 });
   await until(() => $('.blocklySvg') && $('.gen-code')?.textContent.includes('void loop'), 15000, 'blockly + generated code');
   return $('.gen-code').textContent.split('\n').length + ' lines generated';
@@ -146,7 +146,7 @@ await step('C++ editor: type a sketch, live lint', async () => {
   return err;
 });
 await step('simulate: serial output + pins', async () => {
-  await click('.modes button', 'SIMULATE', { wait: 300 });
+  await click('.modes button', 'Test', { wait: 300 });
   await untilFrames(() => $('.serial')?.textContent.includes('hello'), 900, 'serial hello').catch(async (e) => { throw new Error(`${e.message}; serial=${JSON.stringify($('.serial')?.textContent)} mode=${$('.modes .on, .modes button.active')?.textContent} toast=${$('.toast')?.textContent} vis=${document.visibilityState} rafPerSec=${await new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })} pins=${$$('.pins tr').length}`); });
   await until(() => $$('.pins tr').length >= 1, 3000, 'pin table');
   return $('.serial').textContent.slice(0, 80).replace(/\n/g, ' ⏎ ');
@@ -160,7 +160,7 @@ await step('terrain + world switch restarts sim', async () => {
   if ($$('.ed-left select option').some((o) => o.value === 'arena')) throw new Error('battle arena still offered');
 });
 await step('back to build restores scene; autosave stored content + thumbnail', async () => {
-  await click('.modes button', 'BUILD', { wait: 300 });
+  await click('.modes button', 'Build', { wait: 300 });
   await until(() => $$('.olist > div').length >= 6, 3000, 'objects back');
   await sleep(1600);
   const row = await P.getProject((await P.listMine())[0].id);
@@ -332,8 +332,52 @@ await step('new user: "Try an example robot" opens a working robot; tour stays d
   if ($('.tour')) throw new Error('tour showed again');
   return `${title}, ${$$('.olist > div').length} parts`;
 });
+await step('"Build it for real" lists parts and copies', async () => {
+  let copied = null;
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { copied = t; } } });
+  await click('.ed-top button', 'Build it for real');
+  const rows = await until(() => ($$('.modal .plist li').length ? $$('.modal .plist li') : null), 4000, 'parts list rows');
+  if (rows.length < 5) throw new Error(`only ${rows.length} rows`);
+  if (!byText('.modal button', 'Export STL')) throw new Error('no STL export in the dialog');
+  await click('.modal button', 'Copy list');
+  await until(() => byText('.toast', 'Parts list copied'), 3000, 'copied toast');
+  if (!copied?.includes('× Gear motor')) throw new Error(`copied: ${copied}`);
+  $('.modal-bg').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  return copied.split('\n')[0];
+});
+await step('editor bar: step ticks and labels', async () => {
+  const labels = $$('.modes button').map((b) => b.textContent.replace(/\d/g, '').trim());
+  if (labels.join(',') !== 'Build,Wire,Code,Test') throw new Error(labels.join(','));
+  const ticked = $$('.modes button .dot.done').length;
+  if (ticked !== 3) throw new Error(`example robot should tick Build, Wire and Code, got ${ticked}`);
+  return `${ticked} ticks`;
+});
+await step('editor bar: steps reachable at 390px', async () => {
+  const f = document.createElement('iframe');
+  f.style.cssText = 'width:390px;height:800px;border:0;position:fixed;left:0;top:0;z-index:99';
+  f.src = '/tests/theme.html?t=light&route=/editor';
+  document.body.append(f);
+  try {
+    const d = await until(() => (f.contentDocument?.querySelectorAll('.modes button').length === 4 ? f.contentDocument : null), 20000, 'narrow editor');
+    const want = [...d.querySelectorAll('.modes button')];
+    const real = [...d.querySelectorAll('.ed-top button')].find((b) => b.textContent.includes('Build it for real'));
+    if (!real) throw new Error('no "Build it for real" button at 390px');
+    const bad = [...want, real].filter((b) => {
+      const r = b.getBoundingClientRect();
+      if (r.width && r.left >= 0 && r.right <= 390) return false;
+      for (let p = b.parentElement; p; p = p.parentElement) if (p.scrollWidth > p.clientWidth && getComputedStyle(p).overflowX !== 'hidden') return false;
+      return true;
+    });
+    if (bad.length) throw new Error(`out of reach: ${bad.map((b) => b.textContent.trim()).join(', ')}`);
+    return `top bar ${Math.round(d.querySelector('.ed-top').getBoundingClientRect().height)}px tall`;
+  } finally { f.remove(); }
+});
 await go('/dashboard');
 
 const pass = results.filter((r) => r.ok).length;
-document.title = `E2E ${pass}/${results.length}`;
-console.log(`[E] DONE ${pass}/${results.length}`);
+// the runner reads the result from the title: keep it there even if the app retitles the page later
+const resultTitle = `E2E ${pass}/${results.length}`;
+document.title = resultTitle;
+new MutationObserver(() => { if (document.title !== resultTitle) document.title = resultTitle; }).observe(document.querySelector("title"), { childList: true, characterData: true, subtree: true });
+console.log(`[E] DONE ${pass}/${results.length} in ${Math.round(performance.now() / 1000)} s of page time`);

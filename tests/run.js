@@ -1054,6 +1054,22 @@ await test('parts list: empty and shapes-only robots', async () => {
   eq(old.make, [{ name: 'Cannon', dims: '40 × 40 × 40 mm' }], 'old weapon parts are listed as boxes');
 });
 
+await test('steps: ticks follow the robot', async () => {
+  const { stepStatus } = await import('../js/editor/steps.js');
+  const empty = { objects: [] }; ensureElectronics(empty);
+  eq(stepStatus(empty, { codeSource: '' }), { build: false, wire: false, code: false });
+  eq(stepStatus(empty, { codeSource: SKETCHES.blank.code }).code, false, 'the blank template is not "code done"');
+  const lf = () => { const c = EXAMPLES.lineFollower().content; ensureElectronics(c); return c; };
+  const c = lf();
+  eq(stepStatus(c, { codeSource: c.electronics.code }), { build: true, wire: true, code: true });
+  const noAttach = lf(); for (const o of noAttach.objects) delete o.attach;
+  eq(stepStatus(noAttach, { codeSource: noAttach.electronics.code }).build, false);
+  const unwired = lf(); delete unwired.electronics.connections.lf_irl;
+  if (validate(unwired).ok) throw new Error('validate should flag the unwired sensor');
+  eq(stepStatus(unwired, { codeSource: unwired.electronics.code }).wire, false);
+  eq(stepStatus(c, { codeSource: 'void loop( {' }).code, false);
+});
+
 await test('icons: every catalog icon exists', async () => {
   const { icon } = await import('../js/ui/icons.js');
   const { CATALOG } = await import('../js/editor/catalog.js');

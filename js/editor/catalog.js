@@ -428,7 +428,7 @@ export const CATALOG = {
   },
   potentiometer: {
     type: 'potentiometer', label: 'Potentiometer', icon: 'knob', category: 'electronics', color: '#0f172a',
-    tip: '10 kΩ knob. analogRead gives 0–1023 on the Uno (0–4095 on ESP32). Turn it with the slider in the Simulate panel.',
+    tip: '10 kΩ knob. analogRead gives 0–1023 on the Uno (0–4095 on ESP32). Turn it with the slider in the Test panel.',
     params: {}, collider: 'box', mass: 0.004, build: (o) => potentiometer(o.params, o.color),
     pins: [{ name: 'SIG', role: 'analog' }],
     props: [['start', 'Start position (%)', 'number', 50]],
@@ -454,7 +454,7 @@ export const CATALOG = {
   },
   ir_receiver: {
     type: 'ir_receiver', label: 'IR receiver', icon: 'receiver', category: 'electronics', color: '#111827',
-    tip: 'VS1838B for the remote in the Simulate panel (or arrow keys). NEC codes: up 0x18, down 0x52, left 0x08, right 0x5A, OK 0x1C, 1–9 0x45 0x46 0x47 0x44 0x40 0x43 0x07 0x15 0x09, 0 0x19. Use IRremote: IrReceiver.begin(pin), decode(), decodedIRData.command, resume().',
+    tip: 'VS1838B for the remote in the Test panel (or arrow keys). NEC codes: up 0x18, down 0x52, left 0x08, right 0x5A, OK 0x1C, 1–9 0x45 0x46 0x47 0x44 0x40 0x43 0x07 0x15 0x09, 0 0x19. Use IRremote: IrReceiver.begin(pin), decode(), decodedIRData.command, resume().',
     params: {}, collider: 'box', mass: 0.002,
     build: (o) => [mesh(new THREE.BoxGeometry(0.007, 0.006, 0.0045), mat(o.color, { roughness: 0.3 })),
       mesh(new THREE.SphereGeometry(0.0022, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#1f2937', { roughness: 0.2 }), [0, 0, 0.0022], [Math.PI / 2, 0, 0]),

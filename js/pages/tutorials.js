@@ -10,7 +10,7 @@ const TUTORIALS = [
   { n: 2, title: 'Button, LED and buzzer with blocks', make: 'blocksDemo', text: 'Open the Code tab and switch to Blocks. Change the note, add a wait, and press the button in the simulator.' },
   { n: 3, title: 'Obstacle avoider', make: 'avoider', text: 'Read an ultrasonic sensor with pulseIn(), print distances to the Serial monitor and steer away from walls.' },
   { n: 4, title: 'Line follower', make: 'lineFollower', text: 'Two IR sensors straddle a black line. Tune the turn speeds so it gets round the loop faster.' },
-  { n: 5, title: 'Low gravity', make: null, text: 'In Simulate, switch World to Moon or Mars. Same code, very different robot. Why does it skid?' },
+  { n: 5, title: 'Low gravity', make: null, text: 'In Test, switch World to Moon or Mars. Same code, very different robot. Why does it skid?' },
 ];
 
 export default function tutorials({ app }) {

@@ -275,7 +275,7 @@ void loop() {
 }
 ` },
   knob: { label: 'Knob controls servo', code: `// Potentiometer on A0 turns a servo on pin 9.
-// Move the knob with its slider in the Simulate panel.
+// Move the knob with its slider in the Test panel.
 #include <Servo.h>
 
 Servo s;
@@ -382,7 +382,7 @@ void loop() {
   delay(100);
 }
 ` },
-  remote: { label: 'IR remote drive', code: `// Drive a two-motor robot with the IR remote (Simulate panel or arrow keys).
+  remote: { label: 'IR remote drive', code: `// Drive a two-motor robot with the IR remote (Test panel or arrow keys).
 // IR receiver OUT -> 2. Left motor IN1/IN2 -> 5/6, right motor -> 9/10.
 #include <IRremote.hpp>
 

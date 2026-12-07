@@ -31,7 +31,7 @@ export default function landing({ app }) {
       h('section', { class: 'steps' },
         step(1, 'Build', 'Drop parts on the grid, move and rotate them, attach wheels to motors.'),
         step(2, 'Wire & code', 'Connect sensors and motors to pins. Program the brain with blocks or C++.'),
-        step(3, 'Run it', 'Press Simulate. Watch the Serial monitor, tweak, repeat, then share a link.')),
+        step(3, 'Run it', 'Press Test. Watch the Serial monitor, tweak, repeat, then share a link.')),
     ),
     footer(),
   );

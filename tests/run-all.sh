@@ -6,7 +6,7 @@
 set -uo pipefail
 BASE=${BASE:-http://localhost:5173}
 BROWSER=${BROWSER:-"/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"}
-PROFILE=$(mktemp -d)
+PROFILE=${PROFILE:-$(mktemp -d)}
 trap 'rm -rf "$PROFILE"' EXIT
 # page:title-prefix:log-tag
 SUITES="run::T e2e:E2E:E functions:F:F schema:S:S cloud:C:C a11y-all:A11Y:A"

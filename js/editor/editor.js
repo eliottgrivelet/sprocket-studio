@@ -1,10 +1,12 @@
-// The workshop editor. Modes match the original: Build (CAD) / Wiring / Code / Simulate.
+// The workshop editor. Four steps: Build (CAD), Wire, Code, Test (the simulator).
 
 import * as THREE from 'three';
 import { themeButton } from '../ui/theme.js';
 import { icon } from '../ui/icons.js';
 import { editorTour, tourSeen } from '../ui/tour.js';
-import { h, clear, toast, download, popupMenu, pressable } from '../ui/dom.js';
+import { h, clear, toast, download, popupMenu, pressable, modal } from '../ui/dom.js';
+import { partsList, partsListText } from './parts-list.js';
+import { stepStatus } from './steps.js';
 import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale } from './catalog.js';
 import { getCached, preloadAssets, listAssets, deleteAsset, exportAssets } from '../data/assets.js';
 import { ACCEPT, UNITS, SAMPLES, importMesh, importFromUrl } from './importer.js';
@@ -66,8 +68,10 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (!readOnly) Promise.resolve(save({ title: t })).then(() => toast('Renamed'), (e) => toast(e.message, 'error'));
   });
   const modeBtns = {};
-  const modes = h('div', { class: 'modes' }, ...[['build', 'BUILD'], ['wiring', 'WIRING'], ['code', 'CODE'], ['sim', 'SIMULATE']].map(([id, label]) =>
-    (modeBtns[id] = h('button', { onclick: () => setMode(id) }, label))));
+  const STEPS = [['build', 'Build', 'build'], ['wiring', 'Wire', 'wire'], ['code', 'Code', 'code'], ['sim', 'Test', null]];
+  const modes = h('div', { class: 'modes' }, ...STEPS.map(([id, label], i) =>
+    (modeBtns[id] = h('button', { onclick: () => setMode(id) }, h('span', { class: 'dot' }, String(i + 1)), h('span', { class: 'lbl' }, label)))));
+  const realBtn = h('button', { class: 'btn sm tape real-btn', title: 'What to buy and make to build this robot', onclick: () => openPartsList() }, icon('print'), h('span', { class: 'lbl' }, 'Build it for real'));
   const undoBtn = h('button', { class: 'btn sm ghost', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onclick: () => undo() }, icon('undo'));
   const redoBtn = h('button', { class: 'btn sm ghost', title: 'Redo (Ctrl+Y)', 'aria-label': 'Redo', onclick: () => redo() }, icon('redo'));
   const moreBtn = h('button', { class: 'btn sm ghost', title: 'More', 'aria-label': 'More' }, icon('more'));
@@ -90,13 +94,13 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     main.classList.toggle(`show-${side}`);
   };
   const top = h('div', { class: 'ed-top' },
-    h('button', { class: 'btn sm ghost', onclick: () => exit() }, icon('back'), readOnly ? 'Back' : 'My robots'),
+    h('button', { class: 'btn sm ghost back-btn', onclick: () => exit() }, icon('back'), h('span', { class: 'lbl' }, readOnly ? 'Back' : 'My robots')),
     h('button', { class: 'btn sm drawer-btn', title: 'Parts and tools', 'aria-label': 'Show parts panel', onclick: () => toggleDrawer('left') }, icon('menu')),
     h('button', { class: 'btn sm drawer-btn', title: 'Properties', 'aria-label': 'Show properties panel', onclick: () => toggleDrawer('right') }, icon('sliders')),
     titleInput,
     statusEl,
-    modes,
-    readOnly ? h('span', { class: 'tiny' }, authorLine || '') : null,
+    h('div', { class: 'steps' }, modes, realBtn),
+    readOnly ? h('span', { class: 'tiny author-line' }, authorLine || '') : null,
     readOnly && onFork ? h('button', { class: 'btn sm primary', onclick: () => onFork() }, 'Build your own') : null,
     readOnly ? null : undoBtn, readOnly ? null : redoBtn, themeButton(h), moreBtn,
   );
@@ -150,6 +154,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   function changed({ rebuild = false } = {}) {
     if (readOnly) return;
     ensureElectronics(content);
+    refreshSteps();
     const snap = JSON.stringify(snapshot());
     if (snap === history[hIndex]) return;
     history.splice(hIndex + 1);
@@ -175,6 +180,42 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   }
   const undo = () => { if (hIndex > 0 && mode !== 'sim') restore(history[--hIndex]); };
   const redo = () => { if (hIndex < history.length - 1 && mode !== 'sim') restore(history[++hIndex]); };
+  // step dots: a number, or a tick once that step is done
+  function refreshSteps() {
+    const done = stepStatus(content, { codeSource: content.electronics?.code || '' });
+    STEPS.forEach(([id, label, key], i) => {
+      const ok = !!(key && done[key]);
+      const btn = modeBtns[id], dot = btn.querySelector('.dot');
+      if (dot.classList.contains('done') !== ok) { dot.classList.toggle('done', ok); dot.replaceChildren(ok ? icon('check', { size: 12 }) : String(i + 1)); }
+      btn.setAttribute('aria-label', ok ? `${label}, done` : label);
+    });
+  }
+
+  function openPartsList() {
+    const list = partsList(content);
+    const text = partsListText(list);
+    modal((box, close) => {
+      box.classList.add('parts-dlg');
+      const ta = h('textarea', { class: 'input mono', readOnly: true, rows: 8, 'aria-label': 'Parts list as text', style: { display: 'none' } });
+      ta.value = text;
+      const copy = h('button', { class: 'btn', onclick: async () => {
+        try { await navigator.clipboard.writeText(text); toast('Parts list copied'); }
+        catch { ta.style.display = ''; ta.focus(); ta.select(); toast('Select the list and copy it', 'info'); }
+      } }, icon('copy'), 'Copy list');
+      const stl = h('button', { class: 'btn', onclick: () => exportSTL() }, icon('download'), 'Export STL');
+      box.append(
+        h('span', { class: 'tape-label' }, 'Build it for real'),
+        h('h2', null, 'You’ll need'),
+        list.buy.length
+          ? h('ul', { class: 'plist' }, ...list.buy.map((r) => h('li', null, h('b', { class: 'n' }, `${r.count} ×`), h('span', null, r.label), r.detail ? h('span', { class: 'muted mono' }, r.detail) : null)))
+          : h('p', { class: 'muted' }, 'Nothing to buy yet. Add motors, wheels, sensors or a board in Build.'),
+        ...(list.make.length ? [h('h3', null, 'Parts to 3D print or cut'),
+          h('ul', { class: 'plist make' }, ...list.make.map((m) => h('li', null, h('span', null, m.name), m.dims ? h('span', { class: 'muted mono' }, m.dims) : null)))] : []),
+        ta,
+        h('div', { class: 'foot' }, copy, stl, h('button', { class: 'btn primary', onclick: () => close() }, 'Done')));
+    });
+  }
+
   function refreshUndo() { undoBtn.disabled = hIndex <= 0; redoBtn.disabled = hIndex >= history.length - 1; }
   refreshUndo();
 
@@ -339,7 +380,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (main.querySelector('.code-pane')) leaveCode();
     clear(left); clear(right); clear(floatBar); livePropUpdate = null;
     main.classList.toggle('code-mode', mode === 'code');
-    Object.entries(modeBtns).forEach(([k, b]) => b.classList.toggle('on', k === mode));
+    Object.entries(modeBtns).forEach(([k, b]) => { b.classList.toggle('on', k === mode); if (k === mode) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+    refreshSteps();
     if (mode === 'build') renderBuild();
     else if (mode === 'wiring') renderWiring();
     else if (mode === 'code') renderCode();
@@ -354,19 +396,19 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
         h('h3', { style: { margin: '0 0 6px' } }, project.title),
         h('div', { class: 'tiny', style: { marginBottom: '8px' } }, authorLine || ''),
         project.description ? h('p', { class: 'muted', style: { margin: '0 0 10px', lineHeight: 1.5 } }, project.description) : null,
-        h('div', { class: 'tiny', style: { lineHeight: 1.6 } }, 'Explore the Wiring and Code tabs, or press Simulate to watch it run. ',
+        h('div', { class: 'tiny', style: { lineHeight: 1.6 } }, 'Explore the Wire and Code steps, or press Test to watch it run. ',
           onFork ? 'Click “Build your own” to copy it into your workshop and change anything.' : '')));
     }
     if (!readOnly) {
       const tabs = h('div', { class: 'cat-tabs' }, ...CATEGORIES.map((c) => h('button', { class: c.id === catTab ? 'on' : '', onclick: () => { catTab = c.id; renderPanels(); } }, c.label)));
       const grid = h('div', { class: 'parts' }, ...Object.values(CATALOG).filter((d) => d.category === catTab).map((d) =>
         pressable(h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) }, h('span', { class: 'pi' }, icon(d.icon, { size: 22 })), d.label), `Add ${d.label}`)));
-      left.append(h('div', { class: 'sec' }, h('h4', null, 'Library'), tabs, grid));
+      left.append(h('div', { class: 'sec' }, h('h4', null, 'Parts'), tabs, grid));
       if (catTab === 'print') left.append(renderUploads());
 
       const csgOk = sel.length >= 2 && sel.every((id) => canCsg(byId().get(id) || {}));
       const isCsg = sel.length === 1 && byId().get(sel[0])?.type === 'csg';
-      left.append(h('div', { class: 'sec' }, h('h4', null, 'Boolean'),
+      left.append(h('div', { class: 'sec' }, h('h4', null, 'Combine shapes'),
         h('div', { class: 'row', style: { flexWrap: 'wrap' } },
           h('button', { class: 'btn sm', disabled: !csgOk, onclick: () => doCsg('union') }, 'Union'),
           h('button', { class: 'btn sm', disabled: !csgOk, onclick: () => doCsg('subtract') }, 'A − B'),
@@ -645,10 +687,10 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   let editor = null;
   function syncCodeFromContent() { editor?.setValue(content.electronics.code || ''); }
   function renderCode() {
-    hint.textContent = 'Your code runs on the virtual board when you press Simulate.';
+    hint.textContent = 'Your code runs on the virtual board when you press Test.';
     // left: pin cheat sheet
     const board = boardOf(content);
-    const sheet = h('div', { class: 'sec' }, h('h4', null, 'Your pins'));
+    const sheet = h('div', { class: 'sec' }, h('h4', null, 'Pins'));
     const comps = wireables(content);
     if (!comps.length) sheet.append(h('div', { class: 'tiny' }, 'Nothing wired yet.'));
     for (const o of comps) {
@@ -765,8 +807,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       return h('label', { class: 'field', style: { marginBottom: '6px' } }, h('span', null, o.name, val), sl);
     })));
     serialEl = h('div', { class: 'serial' });
-    const sendIn = h('input', { class: 'input', placeholder: 'Send to the board…', 'aria-label': 'Text to send to the board over Serial', style: { flex: 1, minWidth: 0 } });
-    const eolSel = h('select', { class: 'input', style: { width: 'auto' }, title: 'Line ending' },
+    const sendIn = h('input', { class: 'input', placeholder: 'Send…', 'aria-label': 'Text to send to the board over Serial', style: { flex: 1, minWidth: 0 } });
+    const eolSel = h('select', { class: 'input', style: { width: 'auto', flex: 'none', padding: '6px 4px', fontSize: '12.5px' }, title: 'Line ending', 'aria-label': 'Line ending' },
       h('option', { value: '\n' }, 'Newline'), h('option', { value: '' }, 'No ending'), h('option', { value: '\r\n' }, 'CR+LF'));
     const send = () => {
       if (!sim?.hw) return;

@@ -73,7 +73,7 @@ export class Simulation {
     this.parts = new Map(); // id -> {obj, group, body, offPos, offQuat}
     this.bindings = [];
     this.pressed = new Set();
-    this.potValues = new Map(); // potentiometer id -> 0..100 %, set from the Simulate panel
+    this.potValues = new Map(); // potentiometer id -> 0..100 %, set from the Test panel
     this.freeAngles = new Map(); // encoder motors with nothing on the shaft spin freely
     this.simGroup = new THREE.Group();
     this.audio = null;
