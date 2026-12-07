@@ -54,7 +54,7 @@ await step('signup -> empty dashboard', async () => {
 });
 await step('community tab lists seeded builds + like', async () => {
   await go('/community');
-  await until(() => $$('.card').length >= 4, 8000, 'cards');
+  await until(() => $$('.card').length >= 3, 8000, 'cards');
   await click('.like');
   await until(() => $('.like.on'), 3000, 'liked');
   return `${$$('.card').length} cards, like count ${$('.like.on').textContent.trim()}`;
@@ -133,7 +133,7 @@ await step('block coding loads + generates code', async () => {
   return $('.gen-code').textContent.split('\n').length + ' lines generated';
 });
 await step('C++ editor: type a sketch, live lint', async () => {
-  await click('.tabs button', 'C++ Coding', { wait: 300 });
+  await click('.tabs button', 'C++', { wait: 300 });
   const ta = await until(() => $('.code-stack textarea'));
   const pins = (await P.listMine())[0];
   ta.value = 'void setup(){ Serial.begin(9600); }\nvoid loop(){ Serial.println("hello"); delay(200) }';
@@ -155,8 +155,9 @@ await step('terrain + world switch restarts sim', async () => {
   const [world, terrain] = $$('.ed-left select');
   world.value = 'moon'; world.dispatchEvent(new Event('change'));
   await until(() => $('.serial')?.textContent.includes('Moon'), 8000, 'moon restart');
-  terrain.value = 'arena'; terrain.dispatchEvent(new Event('change'));
-  await until(() => byText('.hp', 'RED BOT'), 8000, 'battle HUD');
+  terrain.value = 'obstacles'; terrain.dispatchEvent(new Event('change'));
+  await until(() => $('.serial')?.textContent.includes('obstacle room'), 8000, 'obstacle room restart');
+  if ($$('.ed-left select option').some((o) => o.value === 'arena')) throw new Error('battle arena still offered');
 });
 await step('back to build restores scene; autosave stored content + thumbnail', async () => {
   await click('.modes button', 'BUILD', { wait: 300 });
@@ -267,14 +268,14 @@ await step('report a community build, then a moderator hides it', async () => {
   const gone = !(await P.listCommunity()).some((p) => p.title === title);
   const id = db.table('projects').find((p) => p.title === title).id;
   await P.moderateProject(id, 'restore');
-  // starter robots: publishes the 4 examples once, with pictures; a second click adds nothing
+  // starter robots: publishes the 3 examples once, with pictures; a second click adds nothing
   await click('.panel-sec button', 'Publish the example robots');
-  await until(async () => (await P.listMine()).filter((p) => p.is_public).length >= 4, 20000, 'examples published');
+  await until(async () => (await P.listMine()).filter((p) => p.is_public).length >= 3, 20000, 'examples published');
   await sleep(300);
   await click('.panel-sec button', 'Publish the example robots');
   await sleep(1500);
   const mine = (await P.listMine()).filter((p) => p.is_public);
-  if (mine.length !== 4 || mine.some((p) => !p.thumbnail)) throw new Error(`${mine.length} published, thumbnails ${mine.filter((p) => p.thumbnail).length}`);
+  if (mine.length !== 3 || mine.some((p) => !p.thumbnail)) throw new Error(`${mine.length} published, thumbnails ${mine.filter((p) => p.thumbnail).length}`);
   for (const p of mine) await P.deleteProject(p.id);
   db.setTable('moderators', []); db.commit();
   if (!gone) throw new Error('still in community after hiding');

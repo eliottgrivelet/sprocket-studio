@@ -12,6 +12,7 @@ import { currentUser, isCloud } from '../data/db.js';
 import { openPartsSearch, parseModelUrl } from './parts-search.js';
 import { Viewport } from './viewport.js';
 import { combine, split, canCsg } from './csg.js';
+import { migrateContent } from './migrate.js';
 import { ensureElectronics, validate, autoWire, wireables, boardOf, controllerOf, pinName } from './electronics.js';
 import { codeEditor } from './code-editor.js';
 import { SKETCHES } from './sketches.js';
@@ -35,6 +36,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   content.version = '1.1';
   content.objects ||= [];
   content.settings = { gridVisible: true, axesVisible: false, world: 'earth', terrain: 'flat', ...(content.settings || {}) };
+  migrateContent(content);
   ensureElectronics(content);
   const missingAssets = await preloadAssets(content).catch(() => []);
   if (!content.electronics.code) content.electronics.code = SKETCHES.blank.code;
@@ -106,12 +108,10 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   const shell = h('div', { class: 'ed' }, top, main);
   root.append(shell);
 
-  // floating tools + HUD
+  // floating tools
   const floatBar = h('div', { class: 'toolbar-float' });
   const hint = h('div', { class: 'view-hint' });
-  const hud = h('div', { class: 'sim-hud' });
-  const banner = h('div', { class: 'banner', style: { display: 'none' } });
-  viewHost.append(floatBar, hint, hud, banner);
+  viewHost.append(floatBar, hint);
 
   // ------------------------------------------------------------------ viewport
   const view = new Viewport(viewHost, {
@@ -612,7 +612,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (comps.length) sec.append(h('div', { class: `check ${v.ok ? 'ok' : 'bad'}` }, icon(v.ok ? 'check' : 'warning'), v.ok ? (v.issues.length ? 'Wired, with warnings' : 'Everything is wired correctly') : 'Some parts need wiring'));
     for (const i of v.issues.slice(0, 6)) sec.append(h('div', { class: 'tiny', style: { color: i.level === 'error' ? '#fda4af' : '#fcd34d', marginBottom: '4px' } }, i.text));
     if (!ctrl) { sec.append(h('div', { class: 'note' }, 'Add an Arduino Uno or ESP32 from the Elec library first.')); }
-    if (!comps.length) sec.append(h('div', { class: 'tiny' }, 'No wireable parts yet: motors, servos, sensors, LEDs, buzzers, buttons and weapons have pins.'));
+    if (!comps.length) sec.append(h('div', { class: 'tiny' }, 'No wireable parts yet: motors, servos, sensors, LEDs, buzzers and buttons have pins.'));
     const used = new Map();
     for (const o of comps) for (const [pn, pin] of Object.entries(content.electronics.connections[o.id] || {})) if (pin != null) used.set(pin, (used.get(pin) || 0) + 1);
     for (const o of comps) {
@@ -665,7 +665,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     main.append(pane);
     const tabs = h('div', { class: 'tabs' },
       h('button', { class: codeTab === 'blocks' ? 'on' : '', onclick: () => switchCodeTab('blocks') }, icon('blocks'), 'Blocks'),
-      h('button', { class: codeTab === 'code' ? 'on' : '', onclick: () => switchCodeTab('code') }, '{ } C++ Coding'));
+      h('button', { class: codeTab === 'code' ? 'on' : '', onclick: () => switchCodeTab('code') }, icon('code'), 'C++'));
     const tools = h('div', { class: 'code-tools' }, tabs, h('span', { class: 'grow' }));
     pane.append(tools);
     if (codeTab === 'code') {
@@ -710,7 +710,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (t === codeTab) return;
     if (t === 'code' && codeTab === 'blocks') toast('Showing the C++ generated from your blocks. Editing it here switches this robot to hand-written code.', 'info', 5000);
     if (t === 'blocks' && content.electronics.codeMode === 'code' && content.electronics.code.trim() && content.electronics.code !== SKETCHES.blank.code && !content.electronics.blocks) {
-      if (!confirm('Block Coding will replace your hand-written C++ with code generated from blocks. Continue?')) return;
+      if (!confirm('Blocks will replace your hand-written C++ with code generated from blocks. Continue?')) return;
     }
     codeTab = t;
     if (!readOnly) { content.electronics.codeMode = t; if (t === 'code') scheduleChanged(); }
@@ -779,7 +779,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     const sendRow = h('div', { class: 'row', style: { marginTop: '6px', gap: '6px' } }, sendIn, eolSel, h('button', { class: 'btn sm', onclick: send }, 'Send'));
     right.append(h('div', { class: 'sec' }, h('h4', null, 'Serial monitor', h('button', { class: 'btn sm ghost', onclick: () => { serialBuf = ''; serialEl.textContent = ''; } }, 'Clear')), serialEl, sendRow),
       h('div', { class: 'sec' }, h('h4', null, 'Tips'), h('div', { class: 'tiny', html:
-        'Wheels must be <b>attached</b> to a motor (Design panel) to spin.<br>Touching parts are glued into one rigid body.<br>Sensors look along the part\'s blue (+Z) axis; IR sensors look down.<br>Battle arena: flip or wreck the red bot. Spinner blades and cannons do damage.' })));
+        'Wheels must be <b>attached</b> to a motor (Design panel) to spin.<br>Touching parts are glued into one rigid body.<br>Sensors look along the part\'s blue (+Z) axis; IR sensors look down.' })));
     serialEl.textContent = serialBuf;
   }
 
@@ -805,39 +805,24 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       world: content.settings.world, terrain: content.settings.terrain,
       onSerial: (t) => serialWrite(t),
       onError: (e) => serialWrite(`Error: ${e.message}`, 'err'),
-      onBattle: (b) => renderHud(b),
     });
     sim.potValues = potState;
     try { await sim.start(); }
     catch (e) { console.error(e); toast(`Simulator failed to start: ${e.message}`, 'error', 6000); return; }
     if (mode !== 'sim') { sim.dispose(); sim = null; rebuildAll(); return; }
-    serialWrite(`— ${WORLDS[content.settings.world].label} · ${TERRAINS[content.settings.terrain]} —`, 'sys');
+    serialWrite(`${WORLDS[content.settings.world].label}, ${TERRAINS[content.settings.terrain].toLowerCase()}`, 'sys');
     if (!content.objects.some((o) => CATALOG[o.type]?.controller)) serialWrite('No controller on this robot: physics only.', 'sys');
     else if (!sim.sketch) serialWrite('No code running.', 'sys');
     for (const i of v.issues) if (i.level === 'error') serialWrite(`Warning: ${i.text}`, 'sys');
-    if (content.settings.terrain === 'arena') renderHud({ player: 100, enemy: 100 });
-    else { clear(hud); banner.style.display = 'none'; }
   }
   function stopSim() {
     if (!sim) return;
     sim.dispose(); sim = null;
-    clear(hud); banner.style.display = 'none';
     // restore build-time transforms
     for (const o of content.objects) view.setTransform(o);
     rebuildAll();
   }
   async function restartSim() { stopSim(); serialBuf = ''; if (serialEl) serialEl.textContent = ''; simPaused = false; renderPanels(); await startSim(); }
-
-  function renderHud(b) {
-    clear(hud);
-    const bar = (label, v, cls) => h('div', { class: `hp ${cls}` }, `${label} ${Math.ceil(v)}`, h('div', { class: 'bar' }, h('i', { style: { width: `${v}%` } })));
-    hud.append(bar('YOU', b.player, ''), bar('RED BOT', b.enemy, 'enemy'));
-    if (b.result) {
-      banner.style.display = 'flex';
-      banner.textContent = b.result === 'win' ? 'You win' : 'Knocked out';
-      banner.style.color = b.result === 'win' ? '#4ade80' : '#f87171';
-    }
-  }
 
   // per-frame sim hook
   let pinsT = 0;

@@ -4,7 +4,6 @@
 //   CAD primitives (box, sphere, cylinder, cone, torus, wedge/rectprism, csg)
 //   Mechanical (wheel, caster, motor_dc, motor_bo, servo, servo_cr)
 //   Electronics (arduino, esp32, battery, ultrasonic, ir_sensor, led, buzzer, button)
-//   Weapons (cannon, spinner)  -- the original ships shotgun/rocket/flame/autocannon
 //
 // Every part's local frame: sensors look along local +Z, motor shafts point
 // along local +X, servo shafts along local +Y.
@@ -182,18 +181,6 @@ function neopixelStrip(p, color) {
     out.push(m);
   }
   return out;
-}
-// Flipper: a wedge plate hinged at the back edge, lifted by a pneumatic ram. The plate group is named 'flap'.
-function flipper(p, color) {
-  const flap = new THREE.Group(); flap.name = 'flap';
-  flap.add(mesh(new THREE.BoxGeometry(0.07, 0.003, 0.06), mat(color, { metalness: 0.7, roughness: 0.35 }), [0, 0, 0.03]));
-  flap.add(mesh(new THREE.BoxGeometry(0.07, 0.003, 0.012), mat(color, { metalness: 0.7, roughness: 0.35 }), [0, -0.003, 0.064], [-0.5, 0, 0]));
-  flap.position.set(0, 0.012, -0.03);
-  return [
-    mesh(new THREE.BoxGeometry(0.07, 0.01, 0.03), mat('#334155'), [0, 0.005, -0.03]),
-    mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.03, 16), mat('#94a3b8', { metalness: 0.7 }), [0, 0.008, -0.015], [Math.PI / 2, 0, 0]), // ram
-    flap,
-  ];
 }
 
 // Gripper jaw geometry (shared with physics.js): fingers stick out along +Z and slide along X.
@@ -481,62 +468,12 @@ export const CATALOG = {
       mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.004, 16), mat(o.color), [0, 0.0035, 0])],
     pins: [{ name: 'SIG', role: 'in' }],
   },
-
-  weapon_cannon: {
-    type: 'weapon_cannon', label: 'Cannon', icon: 'box', category: 'weapons', color: '#64748b',
-    params: {}, collider: 'box', mass: 0.05, weapon: 'cannon',
-    build: (o) => [mesh(new THREE.BoxGeometry(0.03, 0.02, 0.03), mat('#334155')),
-      mesh(new THREE.CylinderGeometry(0.007, 0.008, 0.06, 18), mat(o.color, { metalness: 0.7, roughness: 0.3 }), [0, 0.008, 0.03], [Math.PI / 2, 0, 0])],
-    pins: [{ name: 'FIRE', role: 'out' }],
-  },
-  weapon_flipper: {
-    type: 'weapon_flipper', label: 'Flipper', icon: 'box', category: 'weapons', color: '#f59e0b',
-    tip: 'Pneumatic flipper: set FIRE HIGH to launch whatever is on the plate, LOW to lower it. Needs ~1 s to recharge. Faces +Z.',
-    params: {}, collider: 'box', colliderBox: { size: [0.07, 0.012, 0.09], center: [0, 0.006, 0] }, mass: 0.12, weapon: 'flipper',
-    build: (o) => flipper(o.params, o.color),
-    pins: [{ name: 'FIRE', role: 'out' }],
-  },
-  weapon_flame: {
-    type: 'weapon_flame', label: 'Flamethrower', icon: 'box', category: 'weapons', color: '#b91c1c',
-    tip: 'FIRE HIGH: a flame jet reaching ~18 cm forward (+Z) that damages the opponent while it is inside. FIRE LOW to stop.',
-    params: {}, collider: 'box', colliderBox: { size: [0.03, 0.03, 0.05], center: [0, 0.015, 0] }, mass: 0.07, weapon: 'flame',
-    build: (o) => {
-      const flame = new THREE.Group(); flame.name = 'flame'; flame.visible = false;
-      const fm = (c, op) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false });
-      const outer = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.16, 20, 1, true), fm('#f97316', 0.55));
-      const inner = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.11, 16, 1, true), fm('#fde047', 0.8));
-      for (const m of [outer, inner]) { m.rotation.x = -Math.PI / 2; m.position.z = m.geometry.parameters.height / 2; flame.add(m); }
-      flame.position.set(0, 0.022, 0.033);
-      return [
-        mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.045, 20), mat(o.color, { metalness: 0.4 }), [0, 0.012, -0.002], [Math.PI / 2, 0, 0]), // fuel tank
-        mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.03, 12), mat('#334155', { metalness: 0.8 }), [0, 0.022, 0.018], [Math.PI / 2, 0, 0]), // nozzle
-        flame,
-      ];
-    },
-    pins: [{ name: 'FIRE', role: 'out' }],
-  },
-  weapon_spinner: {
-    type: 'weapon_spinner', label: 'Spinner blade', icon: 'box', category: 'weapons', color: '#e2e8f0',
-    params: { r: 0.045 }, paramSchema: [['r', 'Blade r']], collider: 'box', mass: 0.08, weapon: 'spinner',
-    build: (o) => {
-      const disc = new THREE.Group(); disc.name = 'spin';
-      disc.add(mesh(new THREE.CylinderGeometry(o.params.r, o.params.r, 0.005, 6), mat(o.color, { metalness: 0.8, roughness: 0.25 })));
-      for (let i = 0; i < 3; i++) {
-        const a = (i / 3) * Math.PI * 2;
-        disc.add(mesh(new THREE.BoxGeometry(0.014, 0.006, 0.01), mat('#f87171'), [Math.cos(a) * o.params.r, 0, Math.sin(a) * o.params.r], [0, -a, 0]));
-      }
-      disc.position.y = 0.012;
-      return [mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.02, 20), mat('#334155')), disc];
-    },
-    pins: [{ name: 'SPIN', role: 'pwm' }],
-  },
 };
 
 export const CATEGORIES = [
   { id: 'shapes', label: 'Shapes' },
   { id: 'mechanical', label: 'Mech' },
   { id: 'electronics', label: 'Elec' },
-  { id: 'weapons', label: 'Weapons' },
   { id: 'print', label: '3D print' },
 ];
 

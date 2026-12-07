@@ -1,8 +1,10 @@
 // Offscreen thumbnail renderer for project content (used for seeded examples).
 import * as THREE from 'three';
 import { buildObject } from './catalog.js';
+import { migrateContent } from './migrate.js';
 
 export function renderThumbnail(content, w = 400, h = 250) {
+  content = migrateContent(structuredClone(content));
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   try {
     renderer.setSize(w, h, false);

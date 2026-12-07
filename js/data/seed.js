@@ -49,77 +49,6 @@ function avoider() {
   };
 }
 
-const BATTLE_CODE = `// Spin up the blade, find the red bot with the ultrasonic sensor, charge.
-#define L1 5
-#define L2 6
-#define R1 9
-#define R2 10
-#define TRIG 7
-#define ECHO 8
-#define BLADE 3
-
-void motors(int left, int right) {
-  analogWrite(L1, left > 0 ? left : 0);
-  analogWrite(L2, left < 0 ? -left : 0);
-  analogWrite(R1, right > 0 ? right : 0);
-  analogWrite(R2, right < 0 ? -right : 0);
-}
-
-long distanceCm() {
-  digitalWrite(TRIG, HIGH);
-  delayMicroseconds(10);
-  digitalWrite(TRIG, LOW);
-  return pulseIn(ECHO, HIGH) / 58;
-}
-
-void setup() {
-  pinMode(BLADE, OUTPUT);
-  Serial.begin(9600);
-  analogWrite(BLADE, 255);
-  Serial.println("Blade spinning!");
-}
-
-int stuckMs = 0;
-
-void loop() {
-  long d = distanceCm();
-  if (d < 8) stuckMs += 40; else stuckMs = 0;
-
-  if (stuckMs > 600) {         // pinned against something: back out and turn
-    Serial.println("Stuck! Reversing");
-    motors(-220, -220);
-    delay(400);
-    motors(200, -200);
-    delay(250);
-    stuckMs = 0;
-  } else if (d < 60) {
-    motors(255, 255);          // target close ahead: charge
-  } else {
-    motors(130, -130);         // spin in place to search
-  }
-  delay(40);
-}
-`;
-
-function battleBot() {
-  const objs = chassis('bb');
-  objs.push(
-    newObject('weapon_spinner', { id: 'bb_sp', name: 'Blade', position: P(0, 0.06, 0.045), params: { r: 0.05 } }),
-    newObject('ultrasonic', { id: 'bb_us', name: 'Targeting', position: P(0, 0.0605, 0.068), rotation: P(0, 0, 0) }),
-  );
-  objs.find((o) => o.id === 'bb_bat').position = P(0, 0.058, -0.045);
-  objs.find((o) => o.id === 'bb_uno').position = P(0, 0.0508, -0.01);
-  // put the targeting sensor in front of the blade, a bit lower
-  objs.find((o) => o.id === 'bb_us').position = P(0, 0.06, 0.075);
-  objs.find((o) => o.id === 'bb_sp').position = P(0, 0.06, 0.02);
-  return {
-    title: 'Spinner Battle Bot', description: 'A spinning blade on wheels. Simulate in the Battle arena and wreck the red bot.',
-    content: { version: '1.1', objects: objs, settings: { world: 'earth', terrain: 'arena', gridVisible: true },
-      electronics: { controller: 'bb_uno', codeMode: 'code', code: BATTLE_CODE,
-        connections: { ...motorPins('bb'), bb_us: { TRIG: 7, ECHO: 8 }, bb_sp: { SPIN: 3 } } } },
-  };
-}
-
 function blocksDemo() {
   const objs = [
     newObject('plate', { id: 'bd_base', name: 'Base', position: P(0, 0.003, 0), params: { x: 0.16, y: 0.006, z: 0.1 }, color: '#1e293b', fixed: true }),
@@ -140,7 +69,7 @@ function blocksDemo() {
       },
     } } },
   }] } };
-  const code = `// Generated from blocks. Switch to C++ Coding to edit by hand.
+  const code = `// Generated from blocks. Switch to the C++ tab to edit by hand.
 
 void setup() {
   Serial.begin(9600);
@@ -167,14 +96,14 @@ void loop() {
   };
 }
 
-export const EXAMPLES = { lineFollower, avoider, battleBot, blocksDemo };
+export const EXAMPLES = { lineFollower, avoider, blocksDemo };
 
 export async function seedIfNeeded() {
   if (cloud) return; // the hosted site starts with an empty community
   const s = getState();
   if (s.seeded) return;
   const sys = ensureSystemUser();
-  const order = [blocksDemo, avoider, lineFollower, battleBot];
+  const order = [blocksDemo, avoider, lineFollower];
   order.forEach((make, i) => {
     const ex = make();
     const row = createProject(ex, sys);
