@@ -74,6 +74,10 @@ export class Simulation {
     this.bindings = [];
     this.pressed = new Set();
     this.potValues = new Map(); // potentiometer id -> 0..100 %, set from the Test panel
+    this.toggles = new Map(); // toggle switch id -> on, from the Test panel
+    this.sticks = new Map(); // joystick id -> { x, y } in -1..1
+    this.knobs = new Map(); // rotary encoder id -> clicks turned (clockwise +)
+    this.outputState = {}; // library outputs (relay, solenoid, vibration motor, RGB LED) by part id
     this.freeAngles = new Map(); // encoder motors with nothing on the shaft spin freely
     this.simGroup = new THREE.Group();
     this.audio = null;
@@ -381,6 +385,7 @@ export class Simulation {
       buttonPressed: (o) => this.pressed.has(o.id) || this.pressed.has('*'),
       potValue: (o) => this.potValue(o),
       imu: (o) => this.imuState?.get(o.id),
+      simInput: (o, pin) => this.simInput(o, pin),
     };
     this.hw = new Hardware(this.content, sensors, { serial: (t) => this.onSerial(t), millis: () => this.time * 1000 });
     this.sketch = null;
@@ -420,6 +425,83 @@ export class Simulation {
   }
 
   potValue(o) { return this.potValues.get(o.id) ?? o.props?.start ?? 50; }
+
+  // Ray from a point on a part (local offset), ignoring only that part's own collider:
+  // touching parts share a rigid body, so a switch must still see what presses it.
+  rayFromPart(o, offLocal, dirLocal, maxDist) {
+    const p = this.parts.get(o.id);
+    if (!p) return null;
+    const q = p.group.getWorldQuaternion(new THREE.Quaternion());
+    const origin = p.group.getWorldPosition(new THREE.Vector3()).add(offLocal.clone().applyQuaternion(q));
+    const dir = dirLocal.clone().applyQuaternion(q).normalize();
+    const hit = this.world.castRay(new RAPIER.Ray(origin, dir), maxDist, true, undefined, undefined, undefined, undefined,
+      (c) => this.colliderPart.get(c.handle) !== o.id);
+    if (!hit) return null;
+    const toi = hit.timeOfImpact ?? hit.toi;
+    return { dist: toi, point: origin.addScaledVector(dir, toi), collider: hit.collider };
+  }
+
+  // Library parts with sim.in: 0..1 (digital pins read HIGH at 0.5 and above)
+  simInput(o, pin) {
+    const sim = CATALOG[o.type]?.sim || {};
+    const held = this.pressed.has(o.id) || this.pressed.has('*');
+    switch (sim.in) {
+      case 'contact': { // lever on +Z: LOW while something is within about 1 cm
+        if (held) return 0;
+        for (const [x, y] of [[0, 0], [0.004, 0], [-0.004, 0], [0, 0.003], [0, -0.003]])
+          if (this.rayFromPart(o, new THREE.Vector3(x, y, 0), new THREE.Vector3(0, 0, 1), 0.02)) return 0;
+        return 1;
+      }
+      case 'magnet': { // reed switch / Hall sensor: LOW with a magnet within 4 cm
+        const me = this.parts.get(o.id)?.group.getWorldPosition(new THREE.Vector3());
+        if (!me) return 1;
+        for (const p of this.parts.values())
+          if (p.obj.type === 'magnet' && p.group.getWorldPosition(new THREE.Vector3()).distanceTo(me) < 0.04) return 0;
+        return 1;
+      }
+      case 'beam': return this.rayFromPart(o, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), 0.25) ? 0 : 1;
+      case 'line5': { // S1..S5 along -X..+X, 14 mm apart, looking down; HIGH over the dark line
+        const i = +String(pin).replace(/\D/g, '') - 3;
+        const h = this.rayFromPart(o, new THREE.Vector3(i * 0.014, 0, 0), new THREE.Vector3(0, -1, 0), 0.06);
+        if (!h) return 1;
+        if (this.terrainName === 'line' && h.collider.handle === this.groundHandle) return distToLine(h.point.x, h.point.z) < TRACK.width / 2 ? 1 : 0;
+        return 0;
+      }
+      case 'tilt': { // SW-520D: ball closes it upright, opens past about 45°
+        const p = this.parts.get(o.id);
+        if (!p) return 0;
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(p.group.getWorldQuaternion(new THREE.Quaternion()));
+        return up.y < Math.SQRT1_2 ? 1 : 0;
+      }
+      case 'toggle': return this.toggles.get(o.id) ? 1 : 0;
+      case 'slider': return (this.potValues.get(o.id) ?? o.props?.start ?? sim.start ?? 50) / 100;
+      case 'joystick': {
+        if (pin === 'SW') return held ? 0 : 1;
+        const s = this.sticks.get(o.id) || { x: 0, y: 0 };
+        return ((pin === 'VRX' ? s.x : s.y) + 1) / 2;
+      }
+      case 'knob': return pin === 'SW' ? (held ? 0 : 1) : null;
+      default: return null;
+    }
+  }
+
+  updateLibraryOutput(p, out, dt) {
+    const hw = this.hw, o = p.obj, st = (this.outputState[o.id] ||= {});
+    const glow = (r, g, b, k) => p.group.traverse((m) => { if (m.isMesh && m.material.emissive) { m.material.emissive.setRGB(r, g, b); m.material.emissiveIntensity = k; } });
+    if (out === 'relay') {
+      const on = hw.level(o, 'IN') > 0.5;
+      if (on !== !!st.on) { st.on = on; st.clicks = (st.clicks || 0) + 1; }
+    } else if (out === 'solenoid') {
+      const target = hw.level(o, 'SIG') > 0.5 ? 1 : 0;
+      st.extended = THREE.MathUtils.clamp((st.extended || 0) + Math.sign(target - (st.extended || 0)) * dt / 0.05, 0, 1); // 50 ms stroke
+    } else if (out === 'vibe') {
+      st.shake = hw.level(o, 'SIG');
+      if (st.shake > 0) p.group.rotation.z += (Math.random() - 0.5) * 0.15 * st.shake; // visible buzz only
+    } else if (out === 'rgb') {
+      st.rgb = ['R', 'G', 'B'].map((n) => hw.level(o, n));
+      glow(st.rgb[0], st.rgb[1], st.rgb[2], 2.5 * Math.max(...st.rgb));
+    }
+  }
 
   // MPU6050: specific force (what an accelerometer feels: acceleration minus gravity)
   // and angular rate, both in the chip frame X right, Y forward, Z up.
@@ -463,10 +545,16 @@ export class Simulation {
 
   updateOutputs(dt) {
     const hw = this.hw;
+    // rotary encoders: walk one quadrature state per frame towards the clicks set in the Test panel (4 states a click)
+    for (const [id, clicks] of this.knobs) {
+      const enc = hw.encoders.get(id);
+      if (enc) enc.q += Math.sign(clicks * 4 - enc.q);
+    }
     // encoder motors with nothing on the shaft: the shaft spins freely at the commanded speed
     for (const [id, enc] of hw.encoders) {
       if (this.bindings.some((b) => b.motorObj.id === id)) continue;
       const d = CATALOG[enc.obj.type];
+      if (!d.encoder) continue; // rotary encoder knobs are turned from the Test panel
       const a = (this.freeAngles.get(id) || 0) + hw.motorSpeed(enc.obj) * d.motor.maxSpeed * dt;
       this.freeAngles.set(id, a);
       hw.setEncoder(enc.obj, Math.round((a / (2 * Math.PI)) * d.encoder.ppr * 4));
@@ -511,6 +599,8 @@ export class Simulation {
     }
     for (const p of this.parts.values()) {
       const t = p.obj.type;
+      const out = CATALOG[t]?.sim?.out;
+      if (out) { this.updateLibraryOutput(p, out, dt); continue; }
       if (t === 'led') {
         const lvl = hw.level(p.obj, 'SIG');
         p.group.traverse((m) => { if (m.isMesh) { m.material.emissive.set(p.obj.color); m.material.emissiveIntensity = lvl * 2.5; } });

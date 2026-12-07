@@ -303,6 +303,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600;
 .pins td { padding: 4px 4px; border-bottom: 1px solid var(--line); }
 .ir-remote { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .ir-remote .btn { justify-content: center; padding: 6px 0; user-select: none; touch-action: none; }
+.stick-pad { position: relative; width: 96px; height: 96px; border-radius: 50%; background: var(--paper-2); border: 1px solid var(--line); touch-action: none; cursor: grab; }
+.stick-pad:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.stick-dot { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; background: var(--ink); border: 2px solid var(--paper); pointer-events: none; }
 .pins td:last-child { text-align: right; font-family: var(--mono); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--line-2); }
 .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }

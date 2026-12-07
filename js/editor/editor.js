@@ -896,8 +896,11 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   // ----- SIMULATE
   let serialEl = null, pinsEl = null, serialBuf = '';
   const potState = new Map(); // knob positions, kept across sim restarts
+  const toggleState = new Map(), stickState = new Map(), knobState = new Map(); // Test-panel inputs for library parts, also kept
+  const simIn = (o) => CATALOG[o.type]?.sim?.in;
+  const clickToPress = (o) => o && (o.type === 'button' || ['contact', 'joystick', 'knob'].includes(simIn(o)));
   function renderSim() {
-    hint.textContent = 'Click a push button (or hold Space) to press it · drag to orbit';
+    hint.textContent = 'Click a push button, limit switch or joystick (or hold Space) to press it · drag to orbit';
     const worldSel = h('select', { class: 'input', 'aria-label': 'World' }, ...Object.entries(WORLDS).map(([k, w]) => h('option', { value: k, selected: k === content.settings.world }, w.label)));
     const terrSel = h('select', { class: 'input', 'aria-label': 'Terrain' }, ...Object.entries(TERRAINS).map(([k, l]) => h('option', { value: k, selected: k === content.settings.terrain }, l)));
     worldSel.onchange = () => { content.settings.world = worldSel.value; changed(); restartSim(); };
@@ -927,13 +930,55 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       }
       left.append(h('div', { class: 'sec' }, h('h4', null, 'IR remote'), pad, h('div', { class: 'tiny', style: { marginTop: '6px' } }, 'Or use the arrow keys, Enter (OK) and 0–9.')));
     }
-    const pots = content.objects.filter((o) => o.type === 'potentiometer');
-    if (pots.length) left.append(h('div', { class: 'sec' }, h('h4', null, 'Knobs'), ...pots.map((o) => {
+    const sliders = content.objects.filter((o) => o.type === 'potentiometer' || simIn(o) === 'slider');
+    if (sliders.length) left.append(h('div', { class: 'sec' }, h('h4', null, 'Knobs and sliders'), ...sliders.map((o) => {
       const val = h('span', { class: 'tiny' });
-      const sl = h('input', { type: 'range', min: 0, max: 100, step: 1, value: potState.get(o.id) ?? o.props?.start ?? 50, style: { width: '100%' } });
-      const upd = () => { potState.set(o.id, +sl.value); val.textContent = ` ${sl.value}%`; };
+      const start = potState.get(o.id) ?? o.props?.start ?? CATALOG[o.type].sim?.start ?? 50;
+      const sl = h('input', { type: 'range', min: 0, max: 100, step: 1, value: start, style: { width: '100%' }, 'aria-label': o.name });
+      const upd = () => { potState.set(o.id, +sl.value); val.textContent = ` ${sl.value}%`; refreshPins(); };
       sl.addEventListener('input', upd); upd();
-      return h('label', { class: 'field', style: { marginBottom: '6px' } }, h('span', null, o.name, val), sl);
+      return h('label', { class: 'field', style: { marginBottom: '6px' } }, h('span', null, o.name, CATALOG[o.type].sim?.label ? ` (${CATALOG[o.type].sim.label.toLowerCase()})` : '', val), sl);
+    })));
+    const toggles = content.objects.filter((o) => simIn(o) === 'toggle');
+    if (toggles.length) left.append(h('div', { class: 'sec' }, h('h4', null, 'Switches'), ...toggles.map((o) => {
+      const cb = h('input', { type: 'checkbox', checked: !!toggleState.get(o.id) });
+      cb.onchange = () => { toggleState.set(o.id, cb.checked); refreshPins(); };
+      return h('label', { class: 'row tiny', style: { marginBottom: '4px' } }, cb, `${o.name} on`);
+    })));
+    const sticks = content.objects.filter((o) => simIn(o) === 'joystick');
+    if (sticks.length) left.append(h('div', { class: 'sec' }, h('h4', null, 'Joysticks'), ...sticks.map((o) => {
+      const s = stickState.get(o.id) || { x: 0, y: 0 };
+      stickState.set(o.id, s);
+      const dot = h('div', { class: 'stick-dot' });
+      const pad = h('div', { class: 'stick-pad', role: 'slider', tabindex: 0, 'aria-label': `${o.name}: drag, or use the arrow keys`, 'aria-valuetext': '' });
+      const show = () => { dot.style.left = `${50 + s.x * 40}%`; dot.style.top = `${50 - s.y * 40}%`; pad.setAttribute('aria-valuetext', `x ${s.x.toFixed(1)}, y ${s.y.toFixed(1)}`); };
+      const move = (e) => {
+        const r = pad.getBoundingClientRect();
+        s.x = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2.5));
+        s.y = Math.max(-1, Math.min(1, -((e.clientY - r.top) / r.height - 0.5) * 2.5));
+        show();
+      };
+      pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); move(e); });
+      pad.addEventListener('pointermove', (e) => { if (pad.hasPointerCapture(e.pointerId)) move(e); });
+      pad.addEventListener('pointerup', () => { s.x = 0; s.y = 0; show(); }); // springs back to the middle
+      pad.addEventListener('keydown', (e) => {
+        const d = { ArrowLeft: [-0.25, 0], ArrowRight: [0.25, 0], ArrowUp: [0, 0.25], ArrowDown: [0, -0.25] }[e.key];
+        if (!d) return;
+        e.preventDefault(); e.stopPropagation();
+        s.x = Math.max(-1, Math.min(1, s.x + d[0])); s.y = Math.max(-1, Math.min(1, s.y + d[1])); show();
+      });
+      pad.append(dot); show();
+      return h('div', { class: 'field', style: { marginBottom: '6px' } }, h('span', null, o.name), pad);
+    })));
+    const knobs = content.objects.filter((o) => simIn(o) === 'knob');
+    if (knobs.length) left.append(h('div', { class: 'sec' }, h('h4', null, 'Rotary encoders'), ...knobs.map((o) => {
+      const n = h('span', { class: 'tiny' });
+      const show = () => { n.textContent = ` ${knobState.get(o.id) || 0} clicks`; };
+      const turn = (d) => { knobState.set(o.id, (knobState.get(o.id) || 0) + d); show(); };
+      show();
+      return h('div', { class: 'row', style: { marginBottom: '6px', gap: '6px' } }, h('span', { class: 'tiny', style: { flex: 1 } }, o.name, n),
+        h('button', { class: 'btn sm', 'aria-label': `Turn ${o.name} anticlockwise one click`, onclick: () => turn(-1) }, icon('back')),
+        h('button', { class: 'btn sm', 'aria-label': `Turn ${o.name} clockwise one click`, onclick: () => turn(1) }, icon('forward')));
     })));
     serialEl = h('div', { class: 'serial' });
     const sendIn = h('input', { class: 'input', placeholder: 'Send…', 'aria-label': 'Text to send to the board over Serial', style: { flex: 1, minWidth: 0 } });
@@ -978,6 +1023,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       onError: (e) => serialWrite(`Error: ${e.message}`, 'err'),
     });
     sim.potValues = potState;
+    sim.toggles = toggleState; sim.sticks = stickState; sim.knobs = knobState;
     try { await sim.start(); }
     catch (e) { console.error(e); toast(`Simulator failed to start: ${e.message}`, 'error', 6000); return; }
     if (mode !== 'sim') { sim.dispose(); sim = null; rebuildAll(); return; }
@@ -1005,19 +1051,21 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       if (p) { const d = p.clone().sub(view.orbit.target).multiplyScalar(Math.min(1, dt * 3)); view.orbit.target.add(d); view.camera.position.add(d); }
     }
     pinsT += dt;
-    if (pinsT > 0.15 && pinsEl) {
-      pinsT = 0;
-      clear(pinsEl);
-      const rows = sim.pinStates();
+    if (pinsT > 0.15) refreshPins();
+  });
+  function refreshPins() { // also straight after a Test-panel input changes, so it shows even while paused
+    if (!sim || !pinsEl) return;
+    pinsT = 0;
+    clear(pinsEl);
+    const rows = sim.pinStates();
       if (!rows.length) pinsEl.append(h('tr', null, h('td', { class: 'tiny' }, 'No wired pins.')));
       for (const r of rows) pinsEl.append(h('tr', null, h('td', null, h('span', { class: `dot ${r.on ? 'on' : ''}` }), ` ${r.name}`, h('div', { class: 'tiny' }, r.label)), h('td', null, r.value)));
-    }
-  });
+  }
   // pressing buttons
   view.onPointerDown = (e) => {
     if (!sim) return;
     const id = view.pick(e);
-    if (id && content.objects.find((o) => o.id === id)?.type === 'button') { sim.pressed.add(id); view.orbit.enabled = false; }
+    if (id && clickToPress(content.objects.find((o) => o.id === id))) { sim.pressed.add(id); view.orbit.enabled = false; }
   };
   view.onPointerUp = () => { if (sim) { sim.pressed.clear(); view.orbit.enabled = true; } };
 

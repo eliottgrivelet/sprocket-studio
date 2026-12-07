@@ -1282,6 +1282,143 @@ await test('account button: first name and initial from any name', async () => {
     for (const [v] of d.paramSchema.find((r) => r[0] === 'size')[3]) { const m = massOf(pick(newObject('hull'), 'size', v)); if (!(m < 2)) out.push(`${v}: ${m.toFixed(1)} kg`); }
     if (out.length) throw new Error(out.join(', '));
   });
+  // ---- Stage 4: simulated parts, pins only
+  const V = (x, y, z) => ({ x, y, z });
+  const rig = (objs, conns, loop, setup = '') => ({ objects: [newObject('arduino', { id: 'U', position: V(0.3, 0.01, 0.3), fixed: true }), ...objs],
+    electronics: { controller: 'U', connections: conns, code: `void setup() { Serial.begin(9600); ${setup} }\nvoid loop() { ${loop} delay(50); }` } });
+  const lastLine = (s) => s.trim().split('\n').pop().trim();
+  await test('library sims: limit switch reads LOW when a part presses it', async () => {
+    const out = [];
+    for (const z of [0.015, 0.06]) {
+      const r = await runSim(rig([newObject('limit_switch', { id: 'L', position: V(0, 0.05, 0), fixed: true }), newObject('box', { id: 'B', position: V(0, 0.05, z), params: { x: 0.01, y: 0.01, z: 0.01 }, fixed: true })],
+        { L: { SIG: 4 } }, 'Serial.println(digitalRead(4));'), 0.5);
+      out.push(lastLine(r.serial)); r.done();
+    }
+    if (out.join(',') !== '0,1') throw new Error(`pressed/free read ${out}`);
+    return 'pressed 0, free 1';
+  });
+  await test('library sims: reed switch and Hall sensor close near a magnet', async () => {
+    const out = [];
+    for (const z of [0.02, 0.12]) {
+      const r = await runSim(rig([newObject('reed_switch', { id: 'R', position: V(0, 0.05, 0), fixed: true }), newObject('hall_sensor', { id: 'H', position: V(0.05, 0.05, 0), fixed: true }),
+        newObject('magnet', { id: 'M', position: V(0.025, 0.05, z), fixed: true })], { R: { SIG: 4 }, H: { SIG: 5 } }, 'Serial.print(digitalRead(4)); Serial.println(digitalRead(5));'), 0.5);
+      out.push(lastLine(r.serial)); r.done();
+    }
+    if (out.join(',') !== '00,11') throw new Error(`near/far read ${out}`);
+    return 'near 00, far 11';
+  });
+  await test('library sims: line array reports the line under eyes 2-3', async () => {
+    const c = rig([newObject('line_array', { id: 'A', position: V(0.007, 0.02, 0), fixed: true })], { A: { S1: 4, S2: 5, S3: 6, S4: 7, S5: 8 } },
+      'for (int i = 4; i <= 8; i++) Serial.print(digitalRead(i)); Serial.println();');
+    c.settings = { terrain: 'line' };
+    const r = await runSim(c, 0.5); const v = lastLine(r.serial); r.done();
+    if (v !== "01100") throw new Error(`eyes read ${v}`);
+    return v;
+  });
+  await test('library sims: break-beam goes LOW when something is in the beam', async () => {
+    const out = [];
+    for (const blocked of [true, false]) {
+      const objs = [newObject('break_beam', { id: 'K', position: V(0, 0.05, 0), fixed: true })];
+      if (blocked) objs.push(newObject('box', { id: 'B', position: V(0, 0.05, 0.1), params: { x: 0.02, y: 0.02, z: 0.02 }, fixed: true }));
+      const r = await runSim(rig(objs, { K: { OUT: 4 } }, 'Serial.println(digitalRead(4));'), 0.5);
+      out.push(lastLine(r.serial)); r.done();
+    }
+    if (out.join(',') !== '0,1') throw new Error(`blocked/clear ${out}`);
+    return 'blocked 0, clear 1';
+  });
+  await test('library sims: tilt switch opens when tipped over (closed when upright, like the SW-520D)', async () => {
+    const out = [];
+    for (const deg of [60, 0]) {
+      const r = await runSim(rig([newObject('tilt_switch', { id: 'T', position: V(0, 0.05, 0), rotation: V(0, 0, deg), fixed: true })], { T: { SIG: 4 } }, 'Serial.println(digitalRead(4));'), 0.5);
+      out.push(lastLine(r.serial)); r.done();
+    }
+    if (out.join(',') !== '1,0') throw new Error(`tipped/level ${out}`);
+    return 'tipped 1 (open), upright 0 (closed)';
+  });
+  await test('library sims: toggle switch, FSR and light sensor follow the Test panel', async () => {
+    const r = await runSim(rig([newObject('toggle_switch', { id: 'S', position: V(0, 0.01, 0) }), newObject('fsr', { id: 'F', position: V(0.05, 0.01, 0) }), newObject('ldr', { id: 'L', position: V(-0.05, 0.01, 0) })],
+      { S: { SIG: 4 }, F: { SIG: 14 }, L: { SIG: 15 } }, 'Serial.print(digitalRead(4)); Serial.print(" "); Serial.print(analogRead(A0)); Serial.print(" "); Serial.println(analogRead(A1));'), 0.3,
+    (sim, t) => { if (t > 0.1) { sim.toggles.set('S', true); sim.potValues.set('F', 50); sim.potValues.set('L', 25); } });
+    const v = lastLine(r.serial); const live = r.sim.pinStates().find((x) => x.label.includes('.SIG') && x.name === 'D4')?.value; r.done();
+    if (live !== 'HIGH') throw new Error(`Live pins show the switch as ${live}`);
+    const [s, f, l] = v.split(' ').map(Number);
+    if (s !== 1 || Math.abs(f - 512) > 2 || Math.abs(l - 256) > 2) throw new Error(`read ${v}`);
+    return v;
+  });
+  await test('library sims: joystick analogRead follows the Test stick', async () => {
+    const r = await runSim(rig([newObject('joystick', { id: 'J', position: V(0, 0.01, 0) })], { J: { VRX: 14, VRY: 15, SW: 4 } },
+      'Serial.print(analogRead(A0)); Serial.print(" "); Serial.print(analogRead(A1)); Serial.print(" "); Serial.println(digitalRead(4));'), 0.3,
+    (sim, t) => { if (t > 0.1) { sim.sticks.set('J', { x: 1, y: -1 }); sim.pressed.add('J'); } });
+    const v = lastLine(r.serial); r.done();
+    if (v !== '1023 0 0') throw new Error(`read ${v}`);
+    return v;
+  });
+  await test('library sims: rotary encoder counts Test-panel clicks', async () => {
+    const c = rig([newObject('rotary_encoder', { id: 'E', position: V(0, 0.01, 0) })], { E: { CLK: 2, DT: 3, SW: 4 } }, '');
+    c.electronics.code = `int n = 0, last = HIGH;
+void setup() { Serial.begin(9600); }
+void loop() { int a = digitalRead(2); if (a != last && a == LOW) { if (digitalRead(3) != a) n++; else n--; } last = a; Serial.println(n); delay(5); }`;
+    const r = await runSim(c, 1.2,
+    (sim, t) => { const k = Math.min(3, Math.floor(t / 0.2)); sim.knobs.set('E', k); });
+    const v = lastLine(r.serial); r.done();
+    if (v !== "3") throw new Error(`count ${v}`);
+    return 'three clicks clockwise -> 3';
+  });
+  await test('library sims: relay, solenoid, vibration motor and RGB LED respond to their pins', async () => {
+    const r = await runSim(rig([newObject('relay', { id: 'R', position: V(0, 0.01, 0) }), newObject('solenoid', { id: 'S', position: V(0.06, 0.03, 0), fixed: true }),
+      newObject('vibration_motor', { id: 'M', position: V(-0.06, 0.01, 0) }), newObject('rgb_led', { id: 'C', position: V(0, 0.01, 0.06) })],
+      { R: { IN: 4 }, S: { SIG: 5 }, M: { SIG: 6 }, C: { R: 9, G: 10, B: 11 } }, '',
+      'digitalWrite(4, HIGH); digitalWrite(5, HIGH); analogWrite(6, 255); analogWrite(9, 255); analogWrite(10, 0); analogWrite(11, 255);'), 0.5);
+    const st = r.sim.outputState;
+    r.done();
+    const bad = [];
+    if (!st?.R?.on) bad.push('relay off');
+    if (!(st?.S?.extended > 0.5)) bad.push('solenoid not extended');
+    if (!(st?.M?.shake > 0)) bad.push('vibration motor still');
+    const col = st?.C?.rgb || [];
+    if (!(col[0] > 0.9 && col[1] < 0.1 && col[2] > 0.9)) bad.push(`rgb ${col}`);
+    if (bad.length) throw new Error(bad.join('; '));
+    return 'relay on, solenoid out, motor buzzing, LED magenta';
+  });
+  await test('Blockly: Stage 4 blocks (triggered, reading, line eye, power, RGB) generate compiling code', async () => {
+    const num = (n) => ({ shadow: { type: 'math_number', fields: { NUM: n } } });
+    const content = { objects: [newObject('arduino', { id: 'U' }), newObject('limit_switch', { id: 'L', name: 'End' }), newObject('joystick', { id: 'J', name: 'Stick' }),
+      newObject('line_array', { id: 'A', name: 'Eyes' }), newObject('relay', { id: 'R', name: 'Pump' }), newObject('rgb_led', { id: 'C', name: 'Glow' })],
+    electronics: { controller: 'U', codeMode: 'blocks', connections: { L: { SIG: 4 }, J: { VRX: 14, VRY: 15, SW: 7 }, A: { S1: 8, S2: 12, S3: 13, S4: 2, S5: 3 }, R: { IN: 5 }, C: { R: 9, G: 10, B: 11 } },
+      blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', x: 10, y: 10, inputs: { LOOP: { block: {
+        type: 'controls_if', inputs: { IF0: { block: { type: 'part_triggered', fields: { C: 'L' } } }, DO0: { block: { type: 'part_power', fields: { C: 'R', S: 'HIGH' } } } },
+        next: { block: { type: 'rgb_set', fields: { C: 'C' }, inputs: { R: num(255), G: num(0), B: num(255) },
+          next: { block: { type: 'serial_print', inputs: { V: { block: { type: 'part_reading', fields: { C: 'J|VRY' } } } },
+            next: { block: { type: 'controls_if', inputs: { IF0: { block: { type: 'line_eye', fields: { E: 'S3', C: 'A' } } }, DO0: { block: { type: 'part_power', fields: { C: 'R', S: 'LOW' } } } } } } } } } } } } } }] } } } };
+    ensureElectronics(content);
+    const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
+    const { mountBlocks } = await import('../js/editor/blocks.js');
+    const code = await new Promise((res) => { mountBlocks(host, { content, onChange: (c) => res(c) }); });
+    host.remove();
+    const e = check(code);
+    if (e) throw new Error(`${e.message}\n${code}`);
+    for (const want of ['pinMode(4, INPUT_PULLUP);', 'if ((digitalRead(4) == LOW)) {', 'digitalWrite(5, HIGH);', 'analogWrite(9, 255);', 'analogWrite(10, 0);', 'Serial.println(analogRead(15));', 'if ((digitalRead(13) == HIGH)) {', 'pinMode(7, INPUT_PULLUP);'])
+      if (!code.includes(want)) throw new Error(`missing "${want}" in\n${code}`);
+    return 'ok';
+  });
+  await test('library sims: the inputs example mixes the joystick colour and clicks the relay at the limit', async () => {
+    const c = rig([newObject('joystick', { id: 'J', position: V(0, 0.01, 0) }), newObject('rgb_led', { id: 'C', position: V(0.05, 0.01, 0) }), newObject('relay', { id: 'R', position: V(-0.05, 0.01, 0) }),
+      newObject('limit_switch', { id: 'L', position: V(0, 0.05, 0.1), fixed: true }), newObject('box', { id: 'B', position: V(0, 0.05, 0.115), params: { x: 0.01, y: 0.01, z: 0.01 }, fixed: true })],
+    { J: { VRX: 14, VRY: 15, SW: 7 }, C: { R: 9, G: 10, B: 11 }, L: { SIG: 4 }, R: { IN: 5 } }, '');
+    c.electronics.code = SKETCHES.inputs.code;
+    const r = await runSim(c, 0.6, (sim) => sim.sticks.set('J', { x: 1, y: -1 }));
+    const st = r.sim.outputState; r.done();
+    const col = st.C?.rgb || [];
+    if (!(col[0] > 0.95 && col[1] < 0.05 && col[2] < 0.05) || !st.R?.on) throw new Error(`rgb ${col} relay ${st.R?.on} ${r.serial.slice(-60).replace(/"/g, '')}`);
+    return 'stick right+down = red, limit pressed = relay on';
+  });
+  await test('library sims: the 16 Stage 4 parts are wireable, work in Test and have a tip', () => {
+    const ids = ['relay', 'solenoid', 'vibration_motor', 'limit_switch', 'reed_switch', 'hall_sensor', 'break_beam', 'line_array', 'tilt_switch', 'toggle_switch', 'joystick', 'rotary_encoder', 'fsr', 'ldr', 'rgb_led'];
+    const bad = ids.filter((id) => !(CATALOG[id]?.pins?.length && worksInTest(CATALOG[id]) && CATALOG[id].tip && (CATALOG[id].category === 'electronics' || id === 'solenoid')));
+    if (!CATALOG.magnet || !CATALOG.magnet.tip?.includes('reed')) bad.push('magnet tip');
+    if (bad.length) throw new Error(bad.join(', '));
+    return `${ids.length} + magnet`;
+  });
   await test('library: a size choice rebuilds the model and changes the mass', () => {
     const a = pick(pick(newObject('cap_screw'), 'size', 'M3'), 'length', 10), b = pick(pick(newObject('cap_screw'), 'size', 'M5'), 'length', 30);
     const sa = sizeOf(a), sb = sizeOf(b);

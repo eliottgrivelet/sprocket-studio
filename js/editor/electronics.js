@@ -139,7 +139,7 @@ export class Hardware {
     this.irReceivers = content.objects.filter((o) => o.type === 'ir_receiver');
     this.encoders = new Map();
     this.watched = new Set();
-    for (const o of content.objects) if (CATALOG[o.type]?.encoder) this.encoders.set(o.id, { obj: o, q: 0, view: 0 });
+    for (const o of content.objects) if (CATALOG[o.type]?.encoder || CATALOG[o.type]?.sim?.in === 'knob') this.encoders.set(o.id, { obj: o, q: 0, view: 0 });
   }
 
   onBus(id) { const { SDA, SCL } = this.board.i2c || {}; const m = this.byComp.get(id); return m?.SDA === SDA && m?.SCL === SCL; }
@@ -221,24 +221,26 @@ export class Hardware {
     const out = [];
     const lv = (v) => { const s = ((v % 4) + 4) % 4; return [s === 1 || s === 2, s >= 2]; };
     for (const enc of this.encoders.values()) {
-      const pins = this.byComp.get(enc.obj.id) || {};
+      const m = this.byComp.get(enc.obj.id) || {}, knob = !CATALOG[enc.obj.type].encoder;
+      const pins = { A: m.A ?? m.CLK, B: m.B ?? m.DT }; // a KY-040 knob idles HIGH: its levels are inverted
       if (!this.watched.has(pins.A) && !this.watched.has(pins.B)) { enc.view = enc.q; continue; }
       const dir = Math.sign(enc.q - enc.view);
       if (Math.abs(enc.q - enc.view) > 4000) enc.view = enc.q - dir * 4000; // way too fast: pulses are lost
       while (enc.view !== enc.q) {
         const [a0] = lv(enc.view), nv = enc.view + dir, [a1, b1] = lv(nv);
         const pin = a0 !== a1 ? pins.A : pins.B;
-        out.push({ pin, rising: a0 !== a1 ? a1 : b1, apply: () => { enc.view = nv; } });
+        out.push({ pin, rising: (a0 !== a1 ? a1 : b1) !== knob, apply: () => { enc.view = nv; } });
         enc.view = nv; // apply() re-sets this when the edge is replayed, before its ISR runs
       }
     }
     return out;
   }
+  isWatched(obj) { const m = this.byComp.get(obj.id) || {}; return this.watched.has(m.A ?? m.CLK) || this.watched.has(m.B ?? m.DT); } // polled pins show the true count
   finishEdges() { for (const enc of this.encoders.values()) enc.view = enc.q; }
   encoderLevel(obj, name) {
     const e = this.encoders.get(obj.id);
     if (!e) return 0;
-    const s = ((e.view % 4) + 4) % 4;
+    const s = (((this.isWatched(obj) ? e.view : e.q) % 4) + 4) % 4;
     return name === 'A' ? (s === 1 || s === 2 ? 1 : 0) : s >= 2 ? 1 : 0;
   }
 
@@ -275,6 +277,9 @@ export class Hardware {
   }
   read(pin) {
     for (const { obj, pin: name } of this.byPin.get(pin) || []) {
+      const sim = CATALOG[obj.type]?.sim;
+      if (sim?.in === 'knob' && (name === 'CLK' || name === 'DT')) return 1 - this.encoderLevel(obj, name === 'CLK' ? 'A' : 'B');
+      if (sim?.in) { const v = this.sensors.simInput?.(obj, name); if (v != null) return v >= 0.5 ? 1 : 0; }
       if (obj.type === 'button' && name === 'SIG') return this.sensors.buttonPressed(obj) ? 1 : 0;
       if (obj.type === 'ir_sensor' && name === 'OUT') return this.sensors.irDark(obj) ? 1 : 0;
       if (obj.type === 'ultrasonic' && name === 'ECHO') return 0;
@@ -286,7 +291,8 @@ export class Hardware {
   }
   analogRead(pin) {
     const max = this.board.label.startsWith('ESP32') ? 4095 : 1023; // 12-bit vs 10-bit ADC
-    for (const { obj } of this.byPin.get(pin) || []) {
+    for (const { obj, pin: name } of this.byPin.get(pin) || []) {
+      if (CATALOG[obj.type]?.sim?.in) { const v = this.sensors.simInput?.(obj, name); if (v != null) return Math.round(Math.min(1, Math.max(0, v)) * max); }
       if (obj.type === 'ir_sensor') return Math.round((this.sensors.irAnalog(obj) / 1023) * max);
       if (obj.type === 'button') return this.sensors.buttonPressed(obj) ? max : 0;
       if (obj.type === 'potentiometer') return Math.round((Math.min(100, Math.max(0, this.sensors.potValue?.(obj) ?? 50)) / 100) * max);

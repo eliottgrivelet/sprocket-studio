@@ -28,6 +28,20 @@ const comps = (types) => () => {
   return list.length ? list.map((o) => [o.name, o.id]) : [['(add one first)', '']];
 };
 
+// Library parts with simple pins: which pin and level mean "triggered", and which pin switches an output on
+const TRIGGER = { limit_switch: ['SIG', 'LOW'], reed_switch: ['SIG', 'LOW'], hall_sensor: ['SIG', 'LOW'], break_beam: ['OUT', 'LOW'],
+  tilt_switch: ['SIG', 'HIGH'], toggle_switch: ['SIG', 'HIGH'], joystick: ['SW', 'LOW'], rotary_encoder: ['SW', 'LOW'] };
+const POWERED = { relay: 'IN', solenoid: 'SIG', vibration_motor: 'SIG' };
+const PULLUP = new Set(['contact', 'magnet', 'beam', 'tilt']); // switch-to-ground inputs: generated code turns on the pull-up
+const readings = () => {
+  const out = [];
+  for (const o of ctx.content?.objects || []) {
+    if (o.type === 'fsr' || o.type === 'ldr') out.push([o.name, `${o.id}|SIG`]);
+    if (o.type === 'joystick') out.push([`${o.name} left-right`, `${o.id}|VRX`], [`${o.name} up-down`, `${o.id}|VRY`]);
+  }
+  return out.length ? out : [['(add one first)', '']];
+};
+
 const COLORS = { robot: 168, sensors: 200, sound: 290, pins: 230, time: 40, serial: 330 };
 
 function defineBlocks(B) {
@@ -129,6 +143,36 @@ function defineBlocks(B) {
     this.appendDummyInput().appendField(new B.FieldDropdown(comps(['button'])), 'C').appendField('is pressed');
     this.setOutput(true, 'Boolean'); this.setColour(COLORS.sensors);
   });
+  def('part_triggered', function () {
+    this.appendDummyInput().appendField(new B.FieldDropdown(comps(Object.keys(TRIGGER))), 'C').appendField('is triggered');
+    this.setOutput(true, 'Boolean'); this.setColour(COLORS.sensors);
+    this.setTooltip('Limit switch pressed, magnet near a reed switch or Hall sensor, break-beam blocked, tilt switch tipped, toggle switch on, or joystick / encoder knob pushed in.');
+  });
+  def('part_reading', function () {
+    this.appendDummyInput().appendField('reading of').appendField(new B.FieldDropdown(readings), 'C');
+    this.setOutput(true, 'Number'); this.setColour(COLORS.sensors);
+    this.setTooltip('0 to 1023 on the Uno (0 to 4095 on ESP32). A joystick reads about 512 in the middle.');
+  });
+  def('line_eye', function () {
+    this.appendDummyInput().appendField('eye').appendField(new B.FieldDropdown([1, 2, 3, 4, 5].map((n) => [`${n}`, `S${n}`])), 'E')
+      .appendField('of').appendField(new B.FieldDropdown(comps(['line_array'])), 'C').appendField('sees the line');
+    this.setOutput(true, 'Boolean'); this.setColour(COLORS.sensors);
+    this.setTooltip('Eye 1 is on the left, eye 3 in the middle.');
+  });
+  def('part_power', function () {
+    this.appendDummyInput().appendField('turn').appendField(new B.FieldDropdown(comps(Object.keys(POWERED))), 'C')
+      .appendField(new B.FieldDropdown([['on', 'HIGH'], ['off', 'LOW']]), 'S');
+    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.robot);
+    this.setTooltip('Relay clicks on, solenoid pushes out, vibration motor buzzes.');
+  });
+  def('rgb_set', function () {
+    this.appendDummyInput().appendField('colour').appendField(new B.FieldDropdown(comps(['rgb_led'])), 'C');
+    this.appendValueInput('R').setCheck('Number').appendField('red');
+    this.appendValueInput('G').setCheck('Number').appendField('green');
+    this.appendValueInput('B').setCheck('Number').appendField('blue');
+    this.setInputsInline(true); this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.robot);
+    this.setTooltip('Each colour is 0 to 255. Red + blue = magenta.');
+  });
   def('buzzer_tone', function () {
     this.appendValueInput('F').setCheck('Number').appendField('play').appendField(new B.FieldDropdown(comps(['buzzer'])), 'C').appendField('at Hz');
     this.setInputsInline(true); this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.sound);
@@ -188,11 +232,14 @@ const TOOLBOX = {
       { kind: 'block', type: 'stepper_step', inputs: { N: { shadow: { type: 'math_number', fields: { NUM: 512 } } }, RPM: { shadow: { type: 'math_number', fields: { NUM: 12 } } } } },
       { kind: 'block', type: 'gripper_set' },
       { kind: 'block', type: 'led_set' },
+      { kind: 'block', type: 'part_power' },
+      { kind: 'block', type: 'rgb_set', inputs: { R: { shadow: { type: 'math_number', fields: { NUM: 255 } } }, G: { shadow: { type: 'math_number', fields: { NUM: 0 } } }, B: { shadow: { type: 'math_number', fields: { NUM: 255 } } } } },
       { kind: 'block', type: 'pixel_set', inputs: { I: { shadow: { type: 'math_number', fields: { NUM: 0 } } }, R: { shadow: { type: 'math_number', fields: { NUM: 255 } } }, G: { shadow: { type: 'math_number', fields: { NUM: 0 } } }, B: { shadow: { type: 'math_number', fields: { NUM: 0 } } } } },
       { kind: 'block', type: 'pixel_fill', inputs: { R: { shadow: { type: 'math_number', fields: { NUM: 0 } } }, G: { shadow: { type: 'math_number', fields: { NUM: 0 } } }, B: { shadow: { type: 'math_number', fields: { NUM: 80 } } } } },
     ] },
     { kind: 'category', name: 'Sensors', colour: '200', contents: [
       { kind: 'block', type: 'sensor_distance' }, { kind: 'block', type: 'sensor_line' }, { kind: 'block', type: 'button_pressed' },
+      { kind: 'block', type: 'part_triggered' }, { kind: 'block', type: 'part_reading' }, { kind: 'block', type: 'line_eye' },
       { kind: 'block', type: 'pot_value' }, { kind: 'block', type: 'encoder_count' }, { kind: 'block', type: 'encoder_reset' }, { kind: 'block', type: 'imu_value' }, { kind: 'block', type: 'ir_pressed' },
       { kind: 'block', type: 'oled_line', inputs: { V: { shadow: { type: 'text', fields: { TEXT: 'Hello' } } } } },
     ] },
@@ -282,6 +329,15 @@ function makeGenerator(B) {
     const y = +b.getFieldValue('L') * 8;
     return `display.fillRect(0, ${y}, 128, 8, BLACK);\ndisplay.setCursor(0, ${y});\ndisplay.print(${g.valueToCode(b, 'V', O.NONE) || '""'});\ndisplay.display();\n`;
   };
+  F.part_triggered = (b) => {
+    const id = b.getFieldValue('C'), t = ctx.content?.objects.find((o) => o.id === id)?.type;
+    const [pin, lvl] = TRIGGER[t] || ['SIG', 'LOW'];
+    return [`(digitalRead(${need(id, pin, b)}) == ${lvl})`, O.ATOMIC];
+  };
+  F.part_reading = (b) => { const [id, pin] = String(b.getFieldValue('C')).split('|'); return [`analogRead(${need(id, pin || 'SIG', b)})`, O.ATOMIC]; };
+  F.line_eye = (b) => [`(digitalRead(${need(b.getFieldValue('C'), b.getFieldValue('E'), b)}) == HIGH)`, O.ATOMIC];
+  F.part_power = (b) => { const id = b.getFieldValue('C'), t = ctx.content?.objects.find((o) => o.id === id)?.type; return `digitalWrite(${need(id, POWERED[t] || 'SIG', b)}, ${b.getFieldValue('S')});\n`; };
+  F.rgb_set = (b) => { const id = b.getFieldValue('C'); return ['R', 'G', 'B'].map((n) => `analogWrite(${need(id, n, b)}, ${val(b, n)});\n`).join(''); };
   F.buzzer_tone = (b) => `tone(${need(b.getFieldValue('C'), 'SIG', b)}, ${val(b, 'F')});\n`;
   F.buzzer_stop = (b) => `noTone(${need(b.getFieldValue('C'), 'SIG', b)});\n`;
   F.time_wait = (b) => `delay(${val(b, 'MS')});\n`;
@@ -394,7 +450,8 @@ export function generate(B, gen, ws, content) {
     for (const p of d.pins) {
       const pin = conns[o.id]?.[p.name];
       if (pin == null || (gen.servos.has(o.id) && p.name === 'SIG') || p.role === 'sda' || p.role === 'scl') continue;
-      out.push(`  pinMode(${pin}, ${['in', 'analog', 'int'].includes(p.role) ? 'INPUT' : 'OUTPUT'}); // ${o.name} ${p.name}`);
+      const up = p.role === 'in' && (PULLUP.has(d.sim?.in) || (d.sim && p.name === 'SW'));
+      out.push(`  pinMode(${pin}, ${up ? 'INPUT_PULLUP' : ['in', 'analog', 'int'].includes(p.role) ? 'INPUT' : 'OUTPUT'}); // ${o.name} ${p.name}`);
     }
   }
   for (const id of gen.servos) { const pin = conns[id]?.SIG; if (pin != null) out.push(`  ${servoVar(id)}.attach(${pin});`); }

@@ -99,6 +99,6 @@ export default [
   fixed('toggle_clamp', 'Toggle clamp', 'clamp', { length: 80 }, [['Holding force', '~90 kg'], ['Base', '4 holes, M5']], { tags: ['hold-down clamp', 'jig', 'test stand'] }),
   fixed('spring_clip', 'Spring clip', 'clip', { r: 8, wire: 0.8, arc: 250 }, [['Holds', 'tubes 12–16 mm']], { tags: ['tube clip', 'p-clip'] }),
   { id: 'magnet', label: 'Neodymium magnet', group: G, kind: 'magnet', p: {}, opts: { size: [['d6', '6 × 2 mm disc', { d: 6, h: 2 }], ['d10', '10 × 3 mm disc', { d: 10, h: 3 }], ['d20', '20 × 5 mm disc', { d: 20, h: 5 }], ['b20', '20 × 10 × 5 mm block', { d: 20, h: 5, block: true }]] },
-    material: 'steel', color: '#d4d4d8', specs: (p) => [['Size', p.size.replace(/^[db]/, '') + ' mm'], ['Grade', 'N42']], supplies: ['superglue'], tags: ['neodymium', 'ndfeb', 'latch', 'reed switch', 'hall sensor', 'docking'] },
+    material: 'steel', color: '#d4d4d8', specs: (p) => [['Size', p.size.replace(/^[db]/, '') + ' mm'], ['Grade', 'N42']], supplies: ['superglue'], tags: ['neodymium', 'ndfeb', 'latch', 'reed switch', 'hall sensor', 'docking'], tip: 'Strong and brittle. In Test a reed switch or Hall sensor within about 4 cm of it switches on: put one on a wheel, door or arm to sense where it is.' },
   fixed('hook_loop_strap', 'Hook-and-loop strap', 'strip', { length: 200, w: 20, h: 2, soft: true }, [['Size', '20 × 200 mm']], { material: 'nylon', color: '#18181b', tags: ['velcro', 'battery strap', 'cable strap'] }),
 ];
