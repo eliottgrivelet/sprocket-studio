@@ -1,0 +1,40 @@
+# Weekly database backup (Mondays 09:17 UTC, or run it any time from the Actions tab).
+# Saves a pg_dump of the public and auth schemas (robots, likes, share links,
+# reports, accounts) as a private download on the workflow run, kept 90 days.
+# Needs the repository secret SUPABASE_DB_URL: see DEPLOY.md, "Backups".
+# Uploaded 3D-print meshes live in Supabase Storage and are not included.
+name: Database backup
+on:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install pg_dump 17 (matches the database)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+      - name: Dump the database
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$DB_URL" ]; then echo "::error::Add the SUPABASE_DB_URL repository secret (DEPLOY.md, Backups)"; exit 1; fi
+          f="sprocket-backup-$(date -u +%Y-%m-%d).dump"
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --schema=public --schema=auth --no-owner --no-privileges --format=custom --file="$f"
+          /usr/lib/postgresql/17/bin/pg_restore --list "$f" | grep -c "TABLE DATA" | xargs echo "tables with data:"
+          ls -la "$f"
+          echo "FILE=$f" >> "$GITHUB_ENV"
+      - name: Keep it for 90 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+          retention-days: 90
+          if-no-files-found: error
