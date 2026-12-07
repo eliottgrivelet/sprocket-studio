@@ -1887,6 +1887,80 @@ void loop() { delay(100); }`, 1);
     if (bad.length) throw new Error(bad.join(', '));
     return `${ids.length} parts`;
   });
+  // ---- final review fixes
+  const casterRun = async (rear) => {
+    const c = EXAMPLES.avoider().content;
+    c.objects = c.objects.filter((o) => o.type !== 'caster' && o.type !== 'ultrasonic').concat(rear ? [rear] : []);
+    delete c.electronics.connections.oa_us;
+    c.settings = { terrain: 'flat' };
+    c.electronics.code = 'void setup() { analogWrite(5, 200); analogWrite(9, 200); }\nvoid loop() { delay(100); }';
+    const r = await runSim(c, 2);
+    const p = r.sim.parts.get('oa_plate').group.getWorldPosition(new THREE.Vector3());
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(r.sim.parts.get('oa_plate').group.getWorldQuaternion(new THREE.Quaternion()));
+    r.done();
+    return { z: p.z, x: p.x, tilt: THREE.MathUtils.radToDeg(Math.acos(Math.min(1, up.y))) };
+  };
+  await test('review fix: a loose omni wheel works as a caster (it rolls and slides freely)', async () => {
+    const ball = await casterRun(newObject('caster', { id: 'cs', position: V(0, 0.022, -0.05), params: { r: 0.022 } }));
+    const omni = newObject('omni_wheel', { id: 'ow', position: V(0, 0.024, -0.05) });
+    const o = await casterRun(omni);
+    if (!(o.z > 0.8 * ball.z && Math.abs(o.x) < 0.05)) throw new Error(`ball caster went ${ball.z.toFixed(3)} m, omni caster ${o.z.toFixed(3)} m forward and ${o.x.toFixed(3)} m sideways`);
+    return `ball ${ball.z.toFixed(2)} m, omni ${o.z.toFixed(2)} m`;
+  });
+  await test('review fix: a swivel caster sits where it is drawn and does not claim to drive', async () => {
+    const r = await runSim({ objects: [newObject('swivel_caster', { id: 'S', position: V(0, 0, 0) })] }, 1);
+    const y = r.sim.parts.get('S').group.getWorldPosition(new THREE.Vector3()).y; r.done();
+    if (Math.abs(y) > 0.002) throw new Error(`caster origin moved to y ${y.toFixed(4)}`);
+    if (CATALOG.swivel_caster.collider === 'wheel' || worksInTest(CATALOG.swivel_caster)) throw new Error('caster still treated as a drive wheel');
+    return `rests at y ${y.toFixed(4)}`;
+  });
+  await test('review fix: a part resting on a load cell is weighed, and the Test slider adds weight', async () => {
+    const objs = [newObject('plate', { id: 'T', position: V(0, 0.003, 0), params: { x: 0.1, y: 0.006, z: 0.06 }, fixed: true }),
+      newObject('load_cell', { id: 'C', position: V(0, 0.0125, 0), fixed: true }),
+      newObject('box', { id: 'B', position: V(0, 0.029, 0), params: { x: 0.02, y: 0.02, z: 0.02 }, mass: 0.5 })];
+    const r = await runSim({ objects: objs }, 1);
+    const cell = objs[1], resting = r.sim.measure(cell, 'load'); r.done();
+    if (!(Math.abs(resting - 500) < 25)) throw new Error(`box resting on the cell weighs ${resting} g`);
+    const g = await sim6([newObject('load_cell', { id: 'C', position: V(0, 0.0065, 0) }), newObject('hx711', { id: 'H', position: V(0.1, 0.01, 0.1), props: { cell: 'C' } })],
+      { H: { DT: 2, SCK: 3 } }, SKETCHES.scale.code, 2.4, 'flat', (sim, t) => { if (t > 1.05) sim.potValues.set('C', 25); });
+    const grams = +g.lines.at(-1).replace(' g', '');
+    if (!(Math.abs(grams - 250) < 10)) throw new Error(`slider at 25 % of 1 kg reads ${g.lines.slice(-2)}`);
+    return `resting box ${resting.toFixed(0)} g, slider 25 % -> ${grams} g`;
+  });
+  await test('review fix: "stop all motors" stops motors on an L298N and linear actuators, and skips a driven motor\'s old pins', async () => {
+    const content = { objects: [newObject('arduino', { id: 'U' }), newObject('motor_bo', { id: 'M', name: 'Left' }), newObject('l298n', { id: 'D', props: { motorA: 'M' } }),
+      newObject('linear_actuator', { id: 'A', name: 'Lift' })],
+    electronics: { controller: 'U', codeMode: 'blocks', connections: { M: { IN1: 10, IN2: 11 }, D: { ENA: 5, IN1: 7, IN2: 8 }, A: { IN1: 3, IN2: 4 } },
+      blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', x: 10, y: 10, inputs: { LOOP: { block: { type: 'motor_stop_all' } } } }] } } } };
+    ensureElectronics(content);
+    const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
+    const { mountBlocks } = await import('../js/editor/blocks.js');
+    const code = await new Promise((res) => { mountBlocks(host, { content, onChange: (c) => res(c) }); });
+    host.remove();
+    if (!code.includes('setDriver(5, 7, 8, 0);') || !code.includes('setMotor(3, 4, 0);')) throw new Error(code);
+    if (/setMotor\(10, 11|pinMode\(1[01],/.test(code)) throw new Error(`old motor pins used:\n${code}`);
+    return 'ok';
+  });
+  await test('review fix: resizing a motor re-seats the wheel on its shaft', async () => {
+    const { reseat } = await import('../js/editor/shaft.js');
+    const motor = newObject('nema17', { id: 'N', position: V(0, 0.05, 0) }), wheel = newObject('solid_wheel', { id: 'W', attach: { to: 'N' } });
+    const content = { objects: [motor, wheel] };
+    reseat(content, wheel);
+    const before = { ...wheel.position };
+    const sizes = CATALOG.nema17.paramSchema.find((r) => r[0] === 'size')[3].map((c) => c[0]);
+    applyChoice(motor, 'size', String(sizes.at(-1)));
+    reseat(content, motor);
+    const want = { ...wheel.position };
+    const moved = Math.hypot(want.x - before.x, want.y - before.y, want.z - before.z);
+    if (!(moved > 0.005)) throw new Error(`wheel did not move (${JSON.stringify(before)} -> ${JSON.stringify(want)})`);
+    return `wheel moved ${(moved * 1000).toFixed(1)} mm to the bigger motor's shaft`;
+  });
+  await test('review fix: Popular lists the library parts that work in Test, and they keep their own group', async () => {
+    const { inGroup } = await import('../js/editor/catalog.js');
+    for (const t of ['l298n', 'vl53l0x', 'lcd1602', 'limit_switch', 'mecanum_wheel']) if (!inGroup(CATALOG[t], 'popular') || !inGroup(CATALOG[t], CATALOG[t].group)) throw new Error(t);
+    if (inGroup(CATALOG.cap_screw, 'popular')) throw new Error('screw in Popular');
+    return 'ok';
+  });
   await test('library: data files stay under 300 KB, 75 KB gzipped', async () => {
     const files = ['index', 'builders', 'materials', ...LIBRARY_FILES];
     let raw = '';

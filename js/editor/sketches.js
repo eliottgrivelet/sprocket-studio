@@ -567,6 +567,7 @@ void loop() {
 }
 ` },
   scale: { label: 'Kitchen scale (HX711)', code: `// HX711 DT -> 2, SCK -> 3. In the HX711's Design panel, choose its load cell.
+// In Test it starts empty (tare zeroes it); then add weight with the load cell's slider, or rest a part on it.
 #include <HX711.h>
 
 HX711 scale;

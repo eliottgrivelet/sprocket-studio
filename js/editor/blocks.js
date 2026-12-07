@@ -2,8 +2,8 @@
 // The generated sketch runs through the same interpreter as hand-written code,
 // exactly like the original's "Block Coding" / "C++ Coding" split.
 
-import { CATALOG } from './catalog.js';
-import { boardOf, drivesOf } from './electronics.js';
+import { CATALOG, motorOf } from './catalog.js';
+import { boardOf, drivesOf, drivenMotors } from './electronics.js';
 import { getTheme } from '../ui/theme.js';
 
 const BASE = new URL('../../vendor/blockly/', import.meta.url).href; // Blockly 11.2.1, vendored
@@ -365,21 +365,22 @@ function makeGenerator(B) {
     g.servos.add(d.drv.id); g.escs.add(d.drv.id); need(d.drv.id, 'SIG', b);
     return `${servoVar(d.drv.id)}.writeMicroseconds(1000 + 10 * constrain(${val(b, 'P')}, 0, 100));\n`;
   };
-  F.motor_set = (b) => {
-    const id = b.getFieldValue('C'), d = driverOf(id);
+  // code that sets one motor's speed, directly or through its H-bridge board (b: the block, for missing-pin notes)
+  const motorCode = (id, speed, b) => {
+    const d = driverOf(id);
     if (d && ['l298n', 'tb6612'].includes(CATALOG[d.drv.type].driver)) { // through an H-bridge board
       g.uses.add('driver');
       const l = CATALOG[d.drv.type].driver === 'l298n', B = d.ch === 'B';
       const pin = (n) => pinOf(d.drv.id, n) ?? -1;
       if (!l) { const s = pinOf(d.drv.id, 'STBY'); if (s == null) need(d.drv.id, 'STBY', b); else g.stbys.add(s); }
-      return `setDriver(${pin(l ? (B ? 'ENB' : 'ENA') : (B ? 'PWMB' : 'PWMA'))}, ${need(d.drv.id, l ? (B ? 'IN3' : 'IN1') : (B ? 'BIN1' : 'AIN1'), b)}, ${need(d.drv.id, l ? (B ? 'IN4' : 'IN2') : (B ? 'BIN2' : 'AIN2'), b)}, ${val(b, 'SPEED')});\n`;
+      return `setDriver(${pin(l ? (B ? 'ENB' : 'ENA') : (B ? 'PWMB' : 'PWMA'))}, ${need(d.drv.id, l ? (B ? 'IN3' : 'IN1') : (B ? 'BIN1' : 'AIN1'), b)}, ${need(d.drv.id, l ? (B ? 'IN4' : 'IN2') : (B ? 'BIN2' : 'AIN2'), b)}, ${speed});\n`;
     }
-    g.uses.add('motor'); return `setMotor(${need(id, 'IN1', b)}, ${need(id, 'IN2', b)}, ${val(b, 'SPEED')});\n`;
+    g.uses.add('motor'); return `setMotor(${need(id, 'IN1', b)}, ${need(id, 'IN2', b)}, ${speed});\n`;
   };
-  F.motor_stop_all = () => {
-    g.uses.add('motor');
-    return (ctx.content?.objects || []).filter((o) => CATALOG[o.type]?.motor?.kind === 'dc')
-      .map((o) => `setMotor(${pinOf(o.id, 'IN1') ?? -1}, ${pinOf(o.id, 'IN2') ?? -1}, 0);\n`).join('');
+  F.motor_set = (b) => motorCode(b.getFieldValue('C'), val(b, 'SPEED'), b);
+  F.motor_stop_all = () => { // DC motors and linear actuators, wired directly or through a driver board
+    return (ctx.content?.objects || []).filter((o) => ['dc', 'linear'].includes(motorOf(o)?.kind))
+      .map((o) => motorCode(o.id, '0', { getField: () => ({ getText: () => o.name }) })).join('');
   };
   F.servo_write = (b) => {
     const id = b.getFieldValue('C'), d = driverOf(id);
@@ -603,12 +604,13 @@ export function generate(B, gen, ws, content) {
   if (gen.uses.has('distance')) out.push('', 'long readDistanceCm(int trig, int echo) {', '  digitalWrite(trig, LOW);', '  delayMicroseconds(2);',
     '  digitalWrite(trig, HIGH);', '  delayMicroseconds(10);', '  digitalWrite(trig, LOW);', '  long us = pulseIn(echo, HIGH);', '  return us / 58;', '}');
   out.push('', 'void setup() {', '  Serial.begin(9600);');
+  const driven = drivenMotors(content);
   for (const o of objs) {
     const d = CATALOG[o.type];
     if (!d?.pins) continue;
     for (const p of d.pins) {
       const pin = conns[o.id]?.[p.name];
-      if (pin == null || (gen.servos.has(o.id) && p.name === 'SIG') || p.role === 'sda' || p.role === 'scl') continue;
+      if (pin == null || driven.has(o.id) || (gen.servos.has(o.id) && p.name === 'SIG') || p.role === 'sda' || p.role === 'scl') continue; // a driven motor's old pins are not its own any more
       const up = p.role === 'in' && (PULLUP.has(d.sim?.in) || (d.sim && p.name === 'SW'));
       out.push(`  pinMode(${pin}, ${up ? 'INPUT_PULLUP' : ['in', 'analog', 'int'].includes(p.role) ? 'INPUT' : 'OUTPUT'}); // ${o.name} ${p.name}`);
     }
