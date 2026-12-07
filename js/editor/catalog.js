@@ -273,38 +273,38 @@ function shapeDef(type, label, icon, params, color) {
 }
 
 export const CATALOG = {
-  box: shapeDef('box', 'Box', '▣', { x: 0.06, y: 0.06, z: 0.06 }, '#38bdf8'),
-  sphere: shapeDef('sphere', 'Sphere', '●', { r: 0.03 }, '#f472b6'),
-  cylinder: shapeDef('cylinder', 'Cylinder', '◍', { r: 0.03, h: 0.06 }, '#a78bfa'),
-  cone: shapeDef('cone', 'Cone', '▲', { r: 0.03, h: 0.06 }, '#fbbf24'),
-  torus: shapeDef('torus', 'Torus', '◎', { R: 0.03, r: 0.01 }, '#34d399'),
-  wedge: shapeDef('wedge', 'Wedge', '◣', { x: 0.08, y: 0.04, z: 0.08 }, '#fb923c'),
-  tube: shapeDef('tube', 'Tube', '◯', { r: 0.03, t: 0.005, h: 0.06 }, '#94a3b8'),
+  box: shapeDef('box', 'Box', 'box', { x: 0.06, y: 0.06, z: 0.06 }, '#38bdf8'),
+  sphere: shapeDef('sphere', 'Sphere', 'sphere', { r: 0.03 }, '#f472b6'),
+  cylinder: shapeDef('cylinder', 'Cylinder', 'cylinder', { r: 0.03, h: 0.06 }, '#a78bfa'),
+  cone: shapeDef('cone', 'Cone', 'cone', { r: 0.03, h: 0.06 }, '#fbbf24'),
+  torus: shapeDef('torus', 'Torus', 'torus', { R: 0.03, r: 0.01 }, '#34d399'),
+  wedge: shapeDef('wedge', 'Wedge', 'wedge', { x: 0.08, y: 0.04, z: 0.08 }, '#fb923c'),
+  tube: shapeDef('tube', 'Tube', 'tube', { r: 0.03, t: 0.005, h: 0.06 }, '#94a3b8'),
   plate: {
-    ...shapeDef('box', 'Chassis plate', '▭', { x: 0.16, y: 0.006, z: 0.12 }, '#e2e8f0'),
+    ...shapeDef('box', 'Chassis plate', 'plate', { x: 0.16, y: 0.006, z: 0.12 }, '#e2e8f0'),
     type: 'plate', category: 'mechanical', build: (o) => box(o.params, o.color),
   },
-  csg: { type: 'csg', label: 'Combined shape', icon: '⧉', category: null, csgable: true, collider: 'hull', build: null },
+  csg: { type: 'csg', label: 'Combined shape', icon: 'combine', category: null, csgable: true, collider: 'hull', build: null },
 
   // ---- 3D-printable parametric parts (Print tab). Exported STL is in mm.
-  gear: printable('gear', 'Spur gear', '⚙', '#f59e0b', PR.gear, { teeth: 20, module: 0.0015, h: 0.006, bore: 0.0025 },
+  gear: printable('gear', 'Spur gear', 'gear', '#f59e0b', PR.gear, { teeth: 20, module: 0.0015, h: 0.006, bore: 0.0025 },
     [['teeth', 'Teeth', 'count'], ['module', 'Module', 'mm'], ['h', 'Thickness', 'mm'], ['bore', 'Bore r', 'mm']]),
-  bracket: printable('bracket', 'L-bracket', '⅃', '#60a5fa', PR.bracket, { a: 0.03, b: 0.03, w: 0.02, t: 0.003, hole: 0.0016 },
+  bracket: printable('bracket', 'L-bracket', 'bracket', '#60a5fa', PR.bracket, { a: 0.03, b: 0.03, w: 0.02, t: 0.003, hole: 0.0016 },
     [['a', 'Leg A', 'mm'], ['b', 'Leg B', 'mm'], ['w', 'Width', 'mm'], ['t', 'Wall', 'mm'], ['hole', 'Hole r', 'mm']]),
-  motor_mount: printable('motor_mount', 'Motor mount', '⊔', '#34d399', PR.motorMount, { t: 0.003, hole: 0.0016 },
+  motor_mount: printable('motor_mount', 'Motor mount', 'mount', '#34d399', PR.motorMount, { t: 0.003, hole: 0.0016 },
     [['t', 'Wall', 'mm'], ['hole', 'Screw r', 'mm']]),
-  servo_horn: printable('servo_horn', 'Servo arm', '⟞', '#f472b6', PR.servoHorn, { len: 0.03, t: 0.003 },
+  servo_horn: printable('servo_horn', 'Servo arm', 'horn', '#f472b6', PR.servoHorn, { len: 0.03, t: 0.003 },
     [['len', 'Length', 'mm'], ['t', 'Thickness', 'mm']]),
-  standoff: printable('standoff', 'Hex standoff', '⬡', '#cbd5e1', PR.standoff, { r: 0.003, h: 0.015, bore: 0.0013 },
+  standoff: printable('standoff', 'Hex standoff', 'standoff', '#cbd5e1', PR.standoff, { r: 0.003, h: 0.015, bore: 0.0013 },
     [['r', 'Hex r', 'mm'], ['h', 'Height', 'mm'], ['bore', 'Bore r', 'mm']]),
-  pulley: printable('pulley', 'Pulley', '◉', '#a78bfa', PR.pulley, { r: 0.012, h: 0.008, bore: 0.0025 },
+  pulley: printable('pulley', 'Pulley', 'pulley', '#a78bfa', PR.pulley, { r: 0.012, h: 0.008, bore: 0.0025 },
     [['r', 'Radius', 'mm'], ['h', 'Height', 'mm'], ['bore', 'Bore r', 'mm']]),
-  hole_plate: printable('hole_plate', 'Hole plate', '⋮⋮', '#e2e8f0', PR.holePlate, { x: 0.12, z: 0.08, t: 0.003, pitch: 0.01, hole: 0.0016 },
+  hole_plate: printable('hole_plate', 'Hole plate', 'holeplate', '#e2e8f0', PR.holePlate, { x: 0.12, z: 0.08, t: 0.003, pitch: 0.01, hole: 0.0016 },
     [['x', 'Width', 'mm'], ['z', 'Depth', 'mm'], ['t', 'Thickness', 'mm'], ['pitch', 'Hole pitch', 'mm'], ['hole', 'Hole r', 'mm']]),
 
   // ---- user-imported mesh (STL / 3MF / OBJ / PLY / GLB). params.asset -> IndexedDB.
   custom: {
-    type: 'custom', label: 'Imported part', icon: '⬢', category: null, color: '#a3e635', csgable: true, collider: 'hull',
+    type: 'custom', label: 'Imported part', icon: 'mesh', category: null, color: '#a3e635', csgable: true, collider: 'hull',
     params: { asset: null, unit: 'mm', scale: 1 },
     paramSchema: [['scale', 'Scale', 'pct']],
     props: [['collider', 'Collision', 'select', [['hull', 'Convex hull'], ['box', 'Bounding box']]], ['friction', 'Grip', 'number']],
@@ -319,39 +319,39 @@ export const CATALOG = {
   },
 
   wheel: {
-    type: 'wheel', label: 'Wheel', icon: '⚙', category: 'mechanical', color: '#f97316',
+    type: 'wheel', label: 'Wheel', icon: 'wheel', category: 'mechanical', color: '#f97316',
     params: { r: 0.033, w: 0.026 }, paramSchema: [['r', 'Radius'], ['w', 'Width']],
     build: (o) => wheel(o.params, o.color), collider: 'wheel', mass: 0.03, friction: 1.4, attachable: true,
   },
   caster: {
-    type: 'caster', label: 'Ball caster', icon: '◦', category: 'mechanical', color: '#cbd5e1',
+    type: 'caster', label: 'Ball caster', icon: 'caster', category: 'mechanical', color: '#cbd5e1',
     params: { r: 0.01 }, paramSchema: [['r', 'Ball r']],
     build: (o) => [mesh(new THREE.SphereGeometry(o.params.r, 20, 12), mat(o.color, { metalness: 0.8, roughness: 0.2 })),
       mesh(new THREE.CylinderGeometry(o.params.r * 1.2, o.params.r * 1.2, o.params.r, 20), mat('#334155'), [0, o.params.r * 0.7, 0])],
     collider: 'ball', mass: 0.01, friction: 0.0,
   },
   motor_bo: {
-    type: 'motor_bo', label: 'Gear motor', icon: '⛭', category: 'mechanical', color: '#facc15',
+    type: 'motor_bo', label: 'Gear motor', icon: 'motor', category: 'mechanical', color: '#facc15',
     params: {}, build: (o) => motorBO(o.params, o.color), collider: 'box', mass: 0.03,
     motor: { kind: 'dc', maxSpeed: 20, torque: 0.12, mount: [0.042, 0, 0], axis: [1, 0, 0] },
     pins: [{ name: 'IN1', role: 'pwm' }, { name: 'IN2', role: 'pwm' }],
     props: [['invert', 'Reverse', 'bool']],
   },
   motor_dc: {
-    type: 'motor_dc', label: 'DC motor', icon: '⛁', category: 'mechanical', color: '#cbd5e1',
+    type: 'motor_dc', label: 'DC motor', icon: 'motor', category: 'mechanical', color: '#cbd5e1',
     params: {}, build: (o) => motorDC(o.params, o.color), collider: 'box', mass: 0.02,
     motor: { kind: 'dc', maxSpeed: 60, torque: 0.03, mount: [0.027, 0, 0], axis: [1, 0, 0] },
     pins: [{ name: 'IN1', role: 'pwm' }, { name: 'IN2', role: 'pwm' }],
     props: [['invert', 'Reverse', 'bool']],
   },
   servo: {
-    type: 'servo', label: 'Servo 180°', icon: '⟲', category: 'mechanical', color: '#3b82f6',
+    type: 'servo', label: 'Servo 180°', icon: 'servo', category: 'mechanical', color: '#3b82f6',
     params: {}, build: (o) => servo(o.params, o.color), collider: 'box', mass: 0.009,
     motor: { kind: 'servo', torque: 0.18, mount: [0.006, 0.0185, 0], axis: [0, 1, 0] },
     pins: [{ name: 'SIG', role: 'pwm' }],
   },
   stepper: {
-    type: 'stepper', label: 'Stepper motor', icon: '⊛', category: 'mechanical', color: '#cbd5e1',
+    type: 'stepper', label: 'Stepper motor', icon: 'stepper', category: 'mechanical', color: '#cbd5e1',
     tip: '28BYJ-48 with ULN2003 driver: 2048 steps per turn. Use the Stepper library with pins in the order IN1, IN3, IN2, IN4.',
     params: {}, build: (o) => stepper(o.params, o.color), collider: 'box', mass: 0.035,
     // 4096 half-steps per output turn; torque ~ pull-in torque at 5 V, maxSpeed ~ 18 rpm
@@ -360,7 +360,7 @@ export const CATALOG = {
     props: [['invert', 'Reverse', 'bool']],
   },
   motor_enc: {
-    type: 'motor_enc', label: 'Encoder motor', icon: '⊚', category: 'mechanical', color: '#9ca3af',
+    type: 'motor_enc', label: 'Encoder motor', icon: 'motor', category: 'mechanical', color: '#9ca3af',
     tip: 'Gear motor (~250 rpm) with a quadrature Hall encoder: 360 pulses per output turn on A and on B. Put A on an interrupt pin (D2/D3 on the Uno) and count with attachInterrupt.',
     params: {}, build: (o) => encoderMotor(o.params, o.color), collider: 'box', mass: 0.09,
     motor: { kind: 'dc', maxSpeed: 26, torque: 0.12, mount: [0.033, 0, 0], axis: [1, 0, 0] },
@@ -369,7 +369,7 @@ export const CATALOG = {
     props: [['invert', 'Reverse', 'bool']],
   },
   gripper: {
-    type: 'gripper', label: 'Gripper', icon: '⫛', category: 'mechanical', color: '#475569',
+    type: 'gripper', label: 'Gripper', icon: 'gripper', category: 'mechanical', color: '#475569',
     tip: 'Servo claw. Servo angle 0 = fully open, 180 = closed. Fingers point forward (+Z).',
     params: { open: 0.04 }, paramSchema: [['open', 'Max opening', 'mm']],
     build: (o) => gripper(o.params, o.color), collider: 'box', colliderBox: { size: GRIPPER_BASE, center: [0, 0, 0] },
@@ -377,14 +377,14 @@ export const CATALOG = {
     pins: [{ name: 'SIG', role: 'pwm' }],
   },
   servo_cr: {
-    type: 'servo_cr', label: 'Servo 360°', icon: '↻', category: 'mechanical', color: '#8b5cf6',
+    type: 'servo_cr', label: 'Servo 360°', icon: 'servo', category: 'mechanical', color: '#8b5cf6',
     params: {}, build: (o) => servo(o.params, o.color), collider: 'box', mass: 0.009,
     motor: { kind: 'servo_cr', maxSpeed: 12, torque: 0.15, mount: [0.006, 0.0185, 0], axis: [0, 1, 0] },
     pins: [{ name: 'SIG', role: 'pwm' }],
   },
 
   arduino: {
-    type: 'arduino', label: 'Arduino Uno', icon: '▦', category: 'electronics', color: '#0e7490', controller: 'arduino',
+    type: 'arduino', label: 'Arduino Uno', icon: 'board', category: 'electronics', color: '#0e7490', controller: 'arduino',
     params: {}, collider: 'box', mass: 0.025,
     build: (o) => board(0.0686, 0.0534, o.color, [
       [new THREE.BoxGeometry(0.036, 0.008, 0.0025), '#111827', [0.012, 0.0048, -0.024]],
@@ -394,7 +394,7 @@ export const CATALOG = {
     ]),
   },
   esp32: {
-    type: 'esp32', label: 'ESP32', icon: '▤', category: 'electronics', color: '#111827', controller: 'esp32',
+    type: 'esp32', label: 'ESP32', icon: 'board', category: 'electronics', color: '#111827', controller: 'esp32',
     params: {}, collider: 'box', mass: 0.01,
     build: (o) => board(0.051, 0.028, o.color, [
       [new THREE.BoxGeometry(0.018, 0.003, 0.016), '#cbd5e1', [0.012, 0.0023, 0]],
@@ -403,14 +403,14 @@ export const CATALOG = {
     ]),
   },
   battery: {
-    type: 'battery', label: 'Battery pack', icon: '▮', category: 'electronics', color: '#111827',
+    type: 'battery', label: 'Battery pack', icon: 'battery', category: 'electronics', color: '#111827',
     params: {}, collider: 'box', mass: 0.06,
     build: (o) => [mesh(new THREE.BoxGeometry(0.058, 0.016, 0.031), mat(o.color)),
       mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.05, 18), mat('#dc2626'), [0, 0.006, 0.0075], [0, 0, Math.PI / 2]),
       mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.05, 18), mat('#dc2626'), [0, 0.006, -0.0075], [0, 0, Math.PI / 2])],
   },
   ultrasonic: {
-    type: 'ultrasonic', label: 'Ultrasonic', icon: '◉◉', category: 'electronics', color: '#2563eb',
+    type: 'ultrasonic', label: 'Ultrasonic', icon: 'ultrasonic', category: 'electronics', color: '#2563eb',
     params: {}, collider: 'box', mass: 0.008, sensor: 'ultrasonic',
     build: (o) => [mesh(new THREE.BoxGeometry(0.045, 0.02, 0.0016), mat(o.color)),
       mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.012, 24), mat('#cbd5e1', { metalness: 0.6 }), [-0.013, 0, 0.0068], [Math.PI / 2, 0, 0]),
@@ -418,7 +418,7 @@ export const CATALOG = {
     pins: [{ name: 'TRIG', role: 'out' }, { name: 'ECHO', role: 'in' }],
   },
   ir_sensor: {
-    type: 'ir_sensor', label: 'IR line sensor', icon: '⇣', category: 'electronics', color: '#16a34a',
+    type: 'ir_sensor', label: 'IR line sensor', icon: 'sensor', category: 'electronics', color: '#16a34a',
     params: {}, collider: 'box', mass: 0.003, sensor: 'ir',
     build: (o) => [mesh(new THREE.BoxGeometry(0.014, 0.0016, 0.03), mat(o.color)),
       mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.006, 12), mat('#1e293b'), [-0.003, -0.0035, 0.01]),
@@ -426,47 +426,47 @@ export const CATALOG = {
     pins: [{ name: 'OUT', role: 'in' }],
   },
   led: {
-    type: 'led', label: 'LED', icon: '💡', category: 'electronics', color: '#ef4444',
+    type: 'led', label: 'LED', icon: 'led', category: 'electronics', color: '#ef4444',
     params: {}, collider: 'box', mass: 0.001,
     build: (o) => [mesh(new THREE.CylinderGeometry(0.0025, 0.0028, 0.005, 16), mat(o.color, { transparent: true, opacity: 0.85 }), [0, 0.0025, 0]),
       mesh(new THREE.SphereGeometry(0.0025, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(o.color, { transparent: true, opacity: 0.85 }), [0, 0.005, 0])],
     pins: [{ name: 'SIG', role: 'pwm' }],
   },
   buzzer: {
-    type: 'buzzer', label: 'Buzzer', icon: '♪', category: 'electronics', color: '#111827',
+    type: 'buzzer', label: 'Buzzer', icon: 'buzzer', category: 'electronics', color: '#111827',
     params: {}, collider: 'box', mass: 0.002,
     build: (o) => [mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.0095, 24), mat(o.color)),
       mesh(new THREE.CylinderGeometry(0.001, 0.001, 0.001, 8), mat('#475569'), [0, 0.0052, 0])],
     pins: [{ name: 'SIG', role: 'out' }],
   },
   potentiometer: {
-    type: 'potentiometer', label: 'Potentiometer', icon: '◔', category: 'electronics', color: '#0f172a',
+    type: 'potentiometer', label: 'Potentiometer', icon: 'knob', category: 'electronics', color: '#0f172a',
     tip: '10 kΩ knob. analogRead gives 0–1023 on the Uno (0–4095 on ESP32). Turn it with the slider in the Simulate panel.',
     params: {}, collider: 'box', mass: 0.004, build: (o) => potentiometer(o.params, o.color),
     pins: [{ name: 'SIG', role: 'analog' }],
     props: [['start', 'Start position (%)', 'number', 50]],
   },
   oled: {
-    type: 'oled', label: 'OLED 128×64', icon: '▤', category: 'electronics', color: '#1d4ed8',
+    type: 'oled', label: 'OLED 128×64', icon: 'screen', category: 'electronics', color: '#1d4ed8',
     tip: 'SSD1306 I2C display. Use Adafruit_SSD1306: display.begin(SSD1306_SWITCHCAPVCC, 0x3C), draw, then display.display(). SDA/SCL go to A4/A5 on the Uno (21/22 on ESP32).',
     params: {}, collider: 'box', mass: 0.004, build: (o) => oledModule(o.params, o.color),
     pins: [{ name: 'SDA', role: 'sda' }, { name: 'SCL', role: 'scl' }],
   },
   imu: {
-    type: 'imu', label: 'Gyro + accel (MPU6050)', icon: '⌖', category: 'electronics', color: '#1e40af',
+    type: 'imu', label: 'Gyro + accel (MPU6050)', icon: 'compass', category: 'electronics', color: '#1e40af',
     tip: 'I2C at 0x68 (shares A4/A5 with an OLED). Axes: X right, Y forward, Z up. Use Adafruit_MPU6050 (getEvent) or read the registers with Wire. Gyro in rad/s, acceleration in m/s² (Z ≈ 9.8 when flat).',
     params: {}, collider: 'box', mass: 0.003, build: (o) => imuModule(o.params, o.color),
     pins: [{ name: 'SDA', role: 'sda' }, { name: 'SCL', role: 'scl' }],
   },
   neopixel: {
-    type: 'neopixel', label: 'NeoPixel strip', icon: '⁘', category: 'electronics', color: '#f8fafc',
+    type: 'neopixel', label: 'NeoPixel strip', icon: 'leds', category: 'electronics', color: '#f8fafc',
     tip: 'WS2812 RGB LEDs. Adafruit_NeoPixel strip(count, pin, NEO_GRB + NEO_KHZ800); setPixelColor, then show().',
     params: { count: 8 }, paramSchema: [['count', 'LEDs', 'count']], collider: 'box', mass: 0.006,
     build: (o) => neopixelStrip(o.params, o.color),
     pins: [{ name: 'DIN', role: 'out' }],
   },
   ir_receiver: {
-    type: 'ir_receiver', label: 'IR receiver', icon: '◉', category: 'electronics', color: '#111827',
+    type: 'ir_receiver', label: 'IR receiver', icon: 'receiver', category: 'electronics', color: '#111827',
     tip: 'VS1838B for the remote in the Simulate panel (or arrow keys). NEC codes: up 0x18, down 0x52, left 0x08, right 0x5A, OK 0x1C, 1–9 0x45 0x46 0x47 0x44 0x40 0x43 0x07 0x15 0x09, 0 0x19. Use IRremote: IrReceiver.begin(pin), decode(), decodedIRData.command, resume().',
     params: {}, collider: 'box', mass: 0.002,
     build: (o) => [mesh(new THREE.BoxGeometry(0.007, 0.006, 0.0045), mat(o.color, { roughness: 0.3 })),
@@ -475,7 +475,7 @@ export const CATALOG = {
     pins: [{ name: 'OUT', role: 'in' }],
   },
   button: {
-    type: 'button', label: 'Push button', icon: '⏺', category: 'electronics', color: '#ef4444',
+    type: 'button', label: 'Push button', icon: 'button', category: 'electronics', color: '#ef4444',
     params: {}, collider: 'box', mass: 0.001, input: 'button',
     build: (o) => [mesh(new THREE.BoxGeometry(0.012, 0.0035, 0.012), mat('#1f2937')),
       mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.004, 16), mat(o.color), [0, 0.0035, 0])],
@@ -483,21 +483,21 @@ export const CATALOG = {
   },
 
   weapon_cannon: {
-    type: 'weapon_cannon', label: 'Cannon', icon: '⁍', category: 'weapons', color: '#64748b',
+    type: 'weapon_cannon', label: 'Cannon', icon: 'box', category: 'weapons', color: '#64748b',
     params: {}, collider: 'box', mass: 0.05, weapon: 'cannon',
     build: (o) => [mesh(new THREE.BoxGeometry(0.03, 0.02, 0.03), mat('#334155')),
       mesh(new THREE.CylinderGeometry(0.007, 0.008, 0.06, 18), mat(o.color, { metalness: 0.7, roughness: 0.3 }), [0, 0.008, 0.03], [Math.PI / 2, 0, 0])],
     pins: [{ name: 'FIRE', role: 'out' }],
   },
   weapon_flipper: {
-    type: 'weapon_flipper', label: 'Flipper', icon: '⤴', category: 'weapons', color: '#f59e0b',
+    type: 'weapon_flipper', label: 'Flipper', icon: 'box', category: 'weapons', color: '#f59e0b',
     tip: 'Pneumatic flipper: set FIRE HIGH to launch whatever is on the plate, LOW to lower it. Needs ~1 s to recharge. Faces +Z.',
     params: {}, collider: 'box', colliderBox: { size: [0.07, 0.012, 0.09], center: [0, 0.006, 0] }, mass: 0.12, weapon: 'flipper',
     build: (o) => flipper(o.params, o.color),
     pins: [{ name: 'FIRE', role: 'out' }],
   },
   weapon_flame: {
-    type: 'weapon_flame', label: 'Flamethrower', icon: '♨', category: 'weapons', color: '#b91c1c',
+    type: 'weapon_flame', label: 'Flamethrower', icon: 'box', category: 'weapons', color: '#b91c1c',
     tip: 'FIRE HIGH: a flame jet reaching ~18 cm forward (+Z) that damages the opponent while it is inside. FIRE LOW to stop.',
     params: {}, collider: 'box', colliderBox: { size: [0.03, 0.03, 0.05], center: [0, 0.015, 0] }, mass: 0.07, weapon: 'flame',
     build: (o) => {
@@ -516,7 +516,7 @@ export const CATALOG = {
     pins: [{ name: 'FIRE', role: 'out' }],
   },
   weapon_spinner: {
-    type: 'weapon_spinner', label: 'Spinner blade', icon: '✴', category: 'weapons', color: '#e2e8f0',
+    type: 'weapon_spinner', label: 'Spinner blade', icon: 'box', category: 'weapons', color: '#e2e8f0',
     params: { r: 0.045 }, paramSchema: [['r', 'Blade r']], collider: 'box', mass: 0.08, weapon: 'spinner',
     build: (o) => {
       const disc = new THREE.Group(); disc.name = 'spin';
@@ -537,7 +537,7 @@ export const CATEGORIES = [
   { id: 'mechanical', label: 'Mech' },
   { id: 'electronics', label: 'Elec' },
   { id: 'weapons', label: 'Weapons' },
-  { id: 'print', label: '🖨 Print' },
+  { id: 'print', label: '3D print' },
 ];
 
 export function def(type) { return CATALOG[type]; }

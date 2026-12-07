@@ -5,6 +5,7 @@ import { currentUser } from '../data/db.js';
 import { buildObject } from '../editor/catalog.js';
 import { EXAMPLES } from '../data/seed.js';
 import { sceneColors } from '../ui/theme.js';
+import { icon } from '../ui/icons.js';
 
 export default function landing({ app }) {
   const u = currentUser();
@@ -22,10 +23,10 @@ export default function landing({ app }) {
             h('a', { class: 'btn lg', href: '#/community' }, 'See community builds'))),
         canvasHost),
       h('section', { class: 'features' },
-        feature('🧱', '3D CAD', 'Shapes, chassis plates and Boolean union / subtract / intersect.'),
-        feature('⚙️', 'Real mechanics', 'Gear motors, servos, wheels and casters on a Rapier physics engine.'),
-        feature('🔌', 'Wiring & code', 'Pick a pin for every wire, then write Arduino C++ or snap blocks.'),
-        feature('🏆', 'Simulate & battle', 'Line tracks, obstacle rooms, Moon gravity and a battle arena.')),
+        feature(icon('box', { size: 26 }), '3D CAD', 'Shapes, chassis plates and Boolean union / subtract / intersect.'),
+        feature(icon('motor', { size: 26 }), 'Real mechanics', 'Gear motors, servos, wheels and casters on a Rapier physics engine.'),
+        feature(icon('wire', { size: 26 }), 'Wiring & code', 'Pick a pin for every wire, then write Arduino C++ or snap blocks.'),
+        feature(icon('play', { size: 26 }), 'Simulate & battle', 'Line tracks, obstacle rooms, Moon gravity and a battle arena.')),
       h('section', { class: 'steps' },
         step(1, 'Build', 'Drop parts on the grid, move and rotate them, attach wheels to motors.'),
         step(2, 'Wire & code', 'Connect sensors and motors to pins. Program the brain with blocks or C++.'),

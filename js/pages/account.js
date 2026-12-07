@@ -18,7 +18,7 @@ export default function account({ app }) {
     saveBtn.disabled = false;
   });
 
-  const exportBtn = h('button', { class: 'btn' }, '⬇ Download all my data');
+  const exportBtn = h('button', { class: 'btn' }, 'Download all my data');
   exportBtn.onclick = async () => {
     exportBtn.disabled = true; exportBtn.textContent = 'Preparing…';
     try {
@@ -32,7 +32,7 @@ export default function account({ app }) {
         JSON.stringify({ exported_at: new Date().toISOString(), account: { email: u.email, name: currentUser().name, created_at: u.created_at }, projects }, null, 1),
         'application/json');
     } catch (ex) { toast(ex.message, 'error'); }
-    exportBtn.disabled = false; exportBtn.textContent = '⬇ Download all my data';
+    exportBtn.disabled = false; exportBtn.textContent = 'Download all my data';
   };
 
   const confirmIn = h('input', { class: 'input', placeholder: 'Type DELETE', 'aria-label': 'Type DELETE to confirm', autocomplete: 'off', style: { maxWidth: '200px' } });

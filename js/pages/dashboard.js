@@ -5,6 +5,7 @@ import { importAssets, exportAssets } from '../data/assets.js';
 import * as P from '../data/projects.js';
 import { navigate } from '../router.js';
 import { reportBuild } from '../ui/report.js';
+import { icon } from '../ui/icons.js';
 
 export default function dashboard({ app, tab = 'mine', query }) {
   const u = currentUser();
@@ -33,7 +34,7 @@ export default function dashboard({ app, tab = 'mine', query }) {
     h('div', { class: 'dash-head' },
       h('h1', null, tab === 'mine' ? 'Your workshop' : 'Community builds'),
       tabs, h('span', { class: 'grow' }), search,
-      tab === 'mine' ? h('button', { class: 'btn', title: 'Import a .json project', onclick: () => fileIn.click() }, '⬆ Import') : null,
+      tab === 'mine' ? h('button', { class: 'btn', title: 'Import a .json project', onclick: () => fileIn.click() }, icon('upload'), 'Import') : null,
       tab === 'mine' ? h('button', { class: 'btn primary', onclick: newRobot }, '＋ New robot') : null, fileIn),
     content), footer());
 
@@ -80,10 +81,10 @@ export default function dashboard({ app, tab = 'mine', query }) {
     if (!rows.length) {
       content.append(q
         ? h('div', { class: 'empty' }, 'No robots match that.')
-        : h('div', { class: 'empty' }, h('div', { class: 'big' }, '🤖'), h('h2', null, 'Your workshop is empty.'),
+        : h('div', { class: 'empty' }, h('div', { class: 'big' }, icon('robot', { size: 48 })), h('h2', null, 'Your workshop is empty.'),
           h('p', null, 'New here? Open a ready-made robot to see how it works, start from scratch, or copy a community build.'),
           h('div', { class: 'row', style: { justifyContent: 'center', flexWrap: 'wrap' } },
-            h('button', { class: 'btn primary', onclick: tryExample }, '▶ Try an example robot'),
+            h('button', { class: 'btn primary', onclick: tryExample }, 'Try an example robot'),
             h('button', { class: 'btn', onclick: newRobot }, '＋ New robot'),
             h('a', { class: 'btn', href: '#/community' }, 'Browse community'))));
       return;
@@ -93,29 +94,29 @@ export default function dashboard({ app, tab = 'mine', query }) {
 
   function thumb(p, onclick) {
     return pressable(h('div', { class: 'thumb', onclick },
-      p.thumbnail ? h('img', { src: p.thumbnail, alt: '' }) : h('span', { class: 'ph' }, '🤖'),
+      p.thumbnail ? h('img', { src: p.thumbnail, alt: '' }) : h('span', { class: 'ph' }, icon('robot', { size: 36 })),
       h('div', { class: 'tags' },
-        p.status === 'completed' ? h('span', { class: 'badge green' }, '✓ Completed') : null,
+        p.status === 'completed' ? h('span', { class: 'badge green' }, icon('check', { size: 14 }), 'Completed') : null,
         p.is_public ? h('span', { class: 'badge indigo' }, 'Public') : null,
         p.forked_from ? h('span', { class: 'badge' }, 'Fork') : null)), `Open ${p.title || 'robot'}`);
   }
 
   function mineCard(p) {
     const open = () => navigate(`/project/${p.id}`);
-    const menuBtn = h('button', { class: 'btn sm ghost', title: 'More' }, '⋯');
+    const menuBtn = h('button', { class: 'btn sm ghost', title: 'More', 'aria-label': `More for ${p.title}` }, icon('more'));
     menuBtn.onclick = () => popupMenu(menuBtn, [
-      { label: '✏️ Rename', onClick: async () => { const t = await promptDialog({ title: 'Rename robot', label: 'Name', value: p.title }); if (t) await act(() => P.updateProject(p.id, { title: t }))(); } },
+      { label: 'Rename', onClick: async () => { const t = await promptDialog({ title: 'Rename robot', label: 'Name', value: p.title }); if (t) await act(() => P.updateProject(p.id, { title: t }))(); } },
       p.status === 'completed'
-        ? { label: '↺ Mark as in progress', onClick: act(() => P.reopen(p.id)) }
-        : { label: '✓ Mark completed', onClick: act(() => P.markCompleted(p.id), 'Nice work! 🎉') },
+        ? { label: 'Mark as in progress', onClick: act(() => P.reopen(p.id)) }
+        : { label: 'Mark completed', onClick: act(() => P.markCompleted(p.id), 'Marked completed') },
       p.is_public
-        ? { label: '🔒 Unpublish', onClick: act(() => P.unpublish(p.id), 'Removed from Community') }
-        : { label: '🌍 Publish to Community', onClick: () => publishFlow(p) },
-      { label: '🔗 Copy share link', onClick: () => shareFlow(p) },
-      { label: '⧉ Duplicate', onClick: act(() => P.fork(p.id), 'Duplicated') },
-      { label: '⬇ Download (.json)', onClick: async () => { const full = await P.getProject(p.id); download(`${p.title.replace(/[^\w-]+/g, '-')}.json`, JSON.stringify({ title: full.title, description: full.description, content: full.content, assets: await exportAssets(full.content) }, null, 2)); } },
+        ? { label: 'Unpublish', onClick: act(() => P.unpublish(p.id), 'Removed from Community') }
+        : { label: 'Publish to Community', onClick: () => publishFlow(p) },
+      { label: 'Copy share link', onClick: () => shareFlow(p) },
+      { label: 'Duplicate', onClick: act(() => P.fork(p.id), 'Duplicated') },
+      { label: 'Download file (.json)', onClick: async () => { const full = await P.getProject(p.id); download(`${p.title.replace(/[^\w-]+/g, '-')}.json`, JSON.stringify({ title: full.title, description: full.description, content: full.content, assets: await exportAssets(full.content) }, null, 2)); } },
       'sep',
-      { label: '🗑 Delete', danger: true, onClick: async () => {
+      { label: 'Delete', danger: true, onClick: async () => {
         if (await confirmDialog({ title: 'Delete for good?', body: `“${p.title}” will be gone forever, along with its share links.`, ok: 'Delete', danger: true })) {
           await act(() => P.deleteProject(p.id), 'Deleted')();
         }
@@ -123,14 +124,14 @@ export default function dashboard({ app, tab = 'mine', query }) {
     ]);
     return h('div', { class: 'card' }, thumb(p, open),
       h('div', { class: 'body' }, h('div', { class: 'title', title: p.title }, p.title),
-        h('div', { class: 'meta' }, `Edited ${timeAgo(p.updated_at)}`, p.is_public ? ` · ♥ ${p.likes_count}` : '')),
+        h('div', { class: 'meta' }, `Edited ${timeAgo(p.updated_at)}`, p.is_public ? `, ${p.likes_count} like${p.likes_count === 1 ? '' : 's'}` : '')),
       h('div', { class: 'actions' }, h('button', { class: 'btn sm primary', onclick: open }, 'Open'), h('span', { class: 'grow' }), menuBtn));
   }
 
   async function publishFlow(p) {
     const title = await promptDialog({ title: 'Name and publish', label: 'Robot name (shown in Community)', value: p.title === 'Untitled robot' ? '' : p.title, ok: 'Publish', hint: P.isCloud ? 'Anyone can view it, like it and build their own copy.' : 'Anyone using Sprocket Studio on this device can view and fork it.' });
     if (!title) return;
-    await act(() => P.publish(p.id, title), 'Published to Community 🌍')();
+    await act(() => P.publish(p.id, title), 'Published to Community')();
   }
 
   async function shareFlow(p) {
@@ -154,7 +155,7 @@ export default function dashboard({ app, tab = 'mine', query }) {
     const mine = u && p.user_id === u.id;
     const view = () => navigate(mine ? `/project/${p.id}` : `/view/${p.id}`);
     const liked = likes.has(p.id);
-    const likeBtn = h('button', { class: `like ${liked ? 'on' : ''}`, title: u ? (liked ? 'Unlike' : 'Like') : 'Log in to like' }, liked ? '♥' : '♡', ` ${p.likes_count}`);
+    const likeBtn = h('button', { class: `like ${liked ? 'on' : ''}`, title: u ? (liked ? 'Unlike' : 'Like') : 'Log in to like' }, icon(liked ? 'liked' : 'like'), ` ${p.likes_count}`);
     likeBtn.onclick = () => {
       if (!u) { navigate('/login?redirect=/community'); return; }
       likeBtn.disabled = true;
@@ -166,7 +167,7 @@ export default function dashboard({ app, tab = 'mine', query }) {
       try { row = await P.fork(p.id); } catch (e) { toast(e.message, 'error'); return; }
       toast('Copied to your workshop'); navigate(`/project/${row.id}`);
     } }, 'Build your own');
-    const flagBtn = mine ? null : h('button', { class: 'btn sm ghost flag', title: 'Report this build', 'aria-label': `Report ${p.title}`, onclick: () => reportBuild(p) }, '⚑');
+    const flagBtn = mine ? null : h('button', { class: 'btn sm ghost flag', title: 'Report this build', 'aria-label': `Report ${p.title}`, onclick: () => reportBuild(p) }, icon('report'));
     return h('div', { class: 'card' }, thumb(p, view),
       h('div', { class: 'body' }, h('div', { class: 'title', title: p.title }, p.title),
         h('div', { class: 'meta' }, `by ${mine ? 'You' : p.author_name || 'a maker'} · ${timeAgo(p.published_at)}`),

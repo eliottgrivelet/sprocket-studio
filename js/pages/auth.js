@@ -102,7 +102,7 @@ export function signup({ app, query }) {
           h('p', { class: 'muted' }, "Didn't get it? Check spam, or ", h('a', { href: '#/login' }, 'log in'), ' to have it sent again.'));
         return;
       }
-      toast('Welcome to the workshop! 🛠');
+      toast('Welcome to the workshop');
       navigate(next, { replace: true });
     }, [field('Your name', name), field('Email', email), field('Password (8+ characters)', pw), agree], 'Create account'),
     h('div', null, 'Already have an account? ', h('a', { href: '#/login' }, 'Log in')),
@@ -124,10 +124,10 @@ export function forgot({ app }) {
       }
       result.replaceChildren(h('div', { class: 'note' },
         'No email server here, so the reset link appears below instead of in your inbox. ',
-        tok ? h('a', { href: `#/reset-password?token=${encodeURIComponent(tok)}` }, 'Open reset link →') : 'If that account exists on this device, a link would appear here.'));
+        tok ? h('a', { href: `#/reset-password?token=${encodeURIComponent(tok)}` }, 'Open reset link') : 'If that account exists on this device, a link would appear here.'));
     }, [h('p', { class: 'muted', style: { margin: 0 } }, "Enter your account's email."), field('Email', email)], 'Send reset link'),
     result,
-    h('a', { href: '#/login' }, '← Back to log in'),
+    h('a', { href: '#/login' }, 'Back to log in'),
   );
 }
 

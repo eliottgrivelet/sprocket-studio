@@ -101,6 +101,7 @@ await step('undo / redo boolean', async () => {
 });
 await step('wheel auto-attaches to motor', async () => {
   await click('.cat-tabs button', 'Mech');
+  { const tiles = $$('.parts .part'); const bare = tiles.filter((t) => !t.querySelector('svg.icon')).map((t) => t.textContent); if (!tiles.length || bare.length) throw new Error('part tiles without a drawn icon: ' + bare.join(', ')); }
   await click('.part', 'Gear motor');
   await click('.part', 'Wheel');
   await until(() => byText('.toast', 'Wheel attached'), 3000, 'attach toast');
@@ -127,7 +128,7 @@ await step('electronics: add Arduino + LED, auto-wire validates', async () => {
 });
 await step('block coding loads + generates code', async () => {
   await click('.modes button', 'CODE');
-  await click('.tabs button', 'Block Coding', { wait: 300 });
+  await click('.tabs button', 'Blocks', { wait: 300 });
   await until(() => $('.blocklySvg') && $('.gen-code')?.textContent.includes('void loop'), 15000, 'blockly + generated code');
   return $('.gen-code').textContent.split('\n').length + ' lines generated';
 });
@@ -168,7 +169,7 @@ await step('back to build restores scene; autosave stored content + thumbnail', 
 });
 await step('3D print tab: add gear, upload STL, change units, part STL export', async () => {
   const n0 = $$('.olist > div').length;
-  await click('.cat-tabs button', 'Print');
+  await click('.cat-tabs button', '3D print');
   await click('.part', 'Spur gear');
   await until(() => $$('.olist > div').length === n0 + 1, 3000, 'gear added');
   const teeth = $$('.ed-right .prop').find((p) => p.textContent.startsWith('Teeth'))?.querySelector('input');
@@ -204,7 +205,7 @@ await step('delete key removes selection', async () => {
   await until(() => $$('.olist > div').length === n - 1, 3000, 'deleted');
 });
 await step('dashboard card: publish flow', async () => {
-  await click('.ed-top button', 'Dashboard', { wait: 400 });
+  await click('.ed-top button', 'My robots', { wait: 400 });
   await until(() => $$('.card').length === 1, 5000, 'one card');
   if (!$('.card img')) throw new Error('no thumbnail on card');
   await click('.card button[title="More"]');

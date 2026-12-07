@@ -45,7 +45,7 @@ export default async function moderation({ app }) {
   async function load() {
     let rows;
     try { rows = await P.moderationQueue(); } catch (e) { list.replaceChildren(h('p', { class: 'error-text' }, e.message)); return; }
-    if (!rows.length) { list.replaceChildren(h('div', { class: 'empty' }, 'No open reports. 🎉')); return; }
+    if (!rows.length) { list.replaceChildren(h('div', { class: 'empty' }, 'No open reports.')); return; }
     list.replaceChildren(...rows.map(item));
   }
 

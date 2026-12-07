@@ -1044,6 +1044,32 @@ await test('contrast: every text/background token pair passes AA in both themes'
   return '9 text pairs + tape on mat, light and dark';
 });
 
+await test('icons: every catalog icon exists', async () => {
+  const { icon } = await import('../js/ui/icons.js');
+  const { CATALOG } = await import('../js/editor/catalog.js');
+  const bad = Object.values(CATALOG).filter((d) => { try { return !(icon(d.icon) instanceof SVGElement); } catch { return true; } }).map((d) => `${d.type}:${d.icon}`);
+  eq(bad, []);
+  let threw = false; try { icon('no-such-icon'); } catch { threw = true; }
+  if (!threw) throw new Error('unknown icon name did not throw');
+  const s = icon('wheel'), l = icon('trash', { label: 'Delete' });
+  eq([s.getAttribute('aria-hidden'), l.getAttribute('role'), l.getAttribute('aria-label'), s.getAttribute('viewBox')], ['true', 'img', 'Delete', '0 0 20 20']);
+  return `${Object.keys(CATALOG).length} parts drawn`;
+});
+
+await test('ui: no emoji or decorative symbols in UI source', async () => {
+  const files = ['pages/landing.js', 'pages/auth.js', 'pages/dashboard.js', 'pages/editor-page.js', 'pages/share.js', 'pages/tutorials.js', 'pages/legal.js', 'pages/account.js', 'pages/moderation.js',
+    'ui/chrome.js', 'ui/dom.js', 'ui/theme.js', 'ui/tour.js', 'ui/report.js', 'editor/editor.js', 'editor/catalog.js', 'editor/blocks.js', 'editor/parts-search.js'];
+  const ALLOWED = new Set([...'−≥≤≈×©™…—–·’“”‘']);
+  const BAD = /[\p{Extended_Pictographic}⁕-⁞℀-⯿]/gu;
+  const found = [];
+  for (const f of files) {
+    const src = (await (await fetch(`../js/${f}`)).text()).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+    for (const m of src.matchAll(BAD)) if (!ALLOWED.has(m[0])) found.push(`${f} ${m[0]}`);
+  }
+  eq([...new Set(found)], []);
+  return `${files.length} files clean`;
+});
+
 // ---------------------------------------------------------------- report
 const pass = results.filter((r) => r.ok).length;
 out.innerHTML = `${pass}/${results.length} passed\n\n` + results.map((r) => `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> ${r.name}${r.detail ? `  —  ${String(r.detail).replace(/</g, '&lt;')}` : ''}`).join('\n');

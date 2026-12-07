@@ -85,6 +85,6 @@ export function editorTour(q) {
     { target: () => q('.ed-view'), title: 'Move around', body: 'Drag to orbit, scroll to zoom, click a part to select it. W moves it, E rotates it, F frames the view.' },
     { target: () => q('.ed-right'), title: 'Change a part', body: 'The panel on the right edits the selected part: size, colour, position, and which motor a wheel is attached to.' },
     { target: () => q('.modes'), title: 'Build, wire, code, run', body: 'Work left to right: build the robot, connect parts to the board in Wiring, program it with blocks or C++ in Code.' },
-    { target: () => q('.modes button:last-child'), title: 'Simulate', body: 'Press Simulate to watch it drive with real physics. Everything saves automatically, and you can replay this tour from the ⋯ menu.' },
+    { target: () => q('.modes button:last-child'), title: 'Simulate', body: 'Press Simulate to watch it drive with real physics. Everything saves automatically, and you can replay this tour from the More menu.' },
   ]);
 }

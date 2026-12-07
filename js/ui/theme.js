@@ -1,3 +1,4 @@
+import { icon } from './icons.js';
 // Light / dark theme. js/theme-boot.js applies it before first paint; this module
 // switches it, follows the device setting when nothing is saved, and tells the 3D
 // views (window 'themechange' event) so they can recolour.
@@ -42,7 +43,7 @@ export function themeButton(h, cls = 'btn sm ghost') {
   const b = h('button', { class: `${cls} theme-toggle`, type: 'button' });
   const sync = () => {
     const light = getTheme() === 'light';
-    b.textContent = light ? '☾' : '☀';
+    b.replaceChildren(icon(light ? 'moon' : 'sun'));
     b.title = light ? 'Switch to dark theme' : 'Switch to light theme';
     b.setAttribute('aria-label', b.title);
   };

@@ -227,7 +227,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600;
 .parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .part { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: var(--radius); background: var(--raised); border: 1px solid var(--line); cursor: pointer; font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; line-height: 1.15; }
 .part:hover { border-color: var(--tape); color: var(--ink); }
-.part .pi { font-size: 20px; }
+.part .pi { display: block; color: var(--mat-ink); line-height: 0; margin-bottom: 4px; }
+.icon { flex: none; vertical-align: -0.2em; }
+.btn .icon { margin: 0 -2px; }
 .cat-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 9px; }
 .cat-tabs button { border: 1px solid var(--line); background: transparent; border-radius: 3px; padding: 3px 9px; font-size: 11.5px; cursor: pointer; color: var(--muted); font-weight: 600; }
 .cat-tabs button.on { background: var(--paper-2); color: var(--ink); border-color: var(--tape); }

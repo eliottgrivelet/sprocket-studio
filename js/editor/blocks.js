@@ -34,9 +34,9 @@ function defineBlocks(B) {
   const def = (name, init) => { B.Blocks[name] = { init() { init.call(this); } }; };
 
   def('arduino_program', function () {
-    this.appendDummyInput().appendField('▶ when the robot starts');
+    this.appendDummyInput().appendField('when the robot starts');
     this.appendStatementInput('SETUP');
-    this.appendDummyInput().appendField('🔁 repeat forever');
+    this.appendDummyInput().appendField('repeat forever');
     this.appendStatementInput('LOOP');
     this.setColour(168); this.setDeletable(false); this.setTooltip('setup() runs once, loop() runs forever.');
   });
@@ -120,7 +120,7 @@ function defineBlocks(B) {
     this.setTooltip('Reads the MPU6050. Level on the ground: both tilts are 0.');
   });
   def('ir_pressed', function () {
-    this.appendDummyInput().appendField('remote button').appendField(new B.FieldDropdown([['▲', '0x18'], ['▼', '0x52'], ['◀', '0x08'], ['▶', '0x5A'], ['OK', '0x1C'],
+    this.appendDummyInput().appendField('remote button').appendField(new B.FieldDropdown([['up', '0x18'], ['down', '0x52'], ['left', '0x08'], ['right', '0x5A'], ['OK', '0x1C'],
       ['1', '0x45'], ['2', '0x46'], ['3', '0x47'], ['4', '0x44'], ['5', '0x40'], ['6', '0x43'], ['7', '0x07'], ['8', '0x15'], ['9', '0x09'], ['0', '0x19'], ['*', '0x16'], ['#', '0x0D']]), 'K').appendField('pressed');
     this.setOutput(true, 'Boolean'); this.setColour(COLORS.sensors);
     this.setTooltip('True once per press (and while held) of that button on the IR remote. Needs an IR receiver.');
@@ -138,11 +138,11 @@ function defineBlocks(B) {
     this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.sound);
   });
   def('weapon_fire', function () {
-    this.appendDummyInput().appendField('🔥 fire').appendField(new B.FieldDropdown(comps(['weapon_cannon', 'weapon_flipper'])), 'C');
+    this.appendDummyInput().appendField('fire').appendField(new B.FieldDropdown(comps(['weapon_cannon', 'weapon_flipper'])), 'C');
     this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.weapons);
   });
   def('weapon_flame', function () {
-    this.appendDummyInput().appendField('♨ flamethrower').appendField(new B.FieldDropdown(comps(['weapon_flame'])), 'C')
+    this.appendDummyInput().appendField('flamethrower').appendField(new B.FieldDropdown(comps(['weapon_flame'])), 'C')
       .appendField(new B.FieldDropdown([['on', 'HIGH'], ['off', 'LOW']]), 'S');
     this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.weapons);
   });
