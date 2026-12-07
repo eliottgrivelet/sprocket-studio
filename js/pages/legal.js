@@ -91,7 +91,7 @@ export function terms({ app }) {
         'impersonate others or use the service to spam.'),
       p('We may remove content or suspend accounts that break these rules. To report something, email ', mail(), '.')),
     sec('Simulation is not reality',
-      p(`${SITE} is a learning and design tool. Its physics, electronics and code simulation are approximations. Don't rely on them for real-world safety: check real circuits, robots and weapons-style mechanisms with proper care, supervision and safety equipment.`)),
+      p(`${SITE} is a learning and design tool. Its physics, electronics and code simulation are approximations. Don't rely on them for real-world safety: check real circuits, batteries and moving parts with proper care, supervision and safety equipment.`)),
     sec('The service',
       p('The service is provided "as is", without warranties. We may change, pause or end features. We\'ll try to give notice before shutting down so you can download your data from the Account page.'),
       p('To the extent the law allows, we aren\'t liable for indirect losses or lost data, and our total liability is limited to 50 Canadian dollars or the amount you paid us in the last 12 months, whichever is more. Nothing here limits rights you have as a consumer that can\'t be waived.')),

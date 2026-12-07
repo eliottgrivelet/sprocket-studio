@@ -1,23 +1,25 @@
 <!doctype html><meta charset="utf-8"><title>og image</title>
-<!-- Renders the link-preview picture (assets/og.png, 1200x630): the home page hero only.
+<!-- Renders the link-preview picture (assets/og.png, 1200x630): the home page's mat only.
      Regenerate after changing the home page:
        msedge --headless=new --window-size=1200,630 --hide-scrollbars --force-device-scale-factor=1
          --virtual-time-budget=15000 --screenshot=assets/og.png http://localhost:5173/tests/og-image.html -->
-<style>html, body { margin: 0; overflow: hidden; background: #15120f; } iframe { width: 1200px; height: 630px; border: 0; display: block; }</style>
+<style>html, body { margin: 0; overflow: hidden; background: #0f201a; } iframe { width: 1200px; height: 630px; border: 0; display: block; }</style>
 <iframe id="f" src="/#/"></iframe>
 <script>
   localStorage.setItem('sprocket.theme', 'dark');
   const f = document.getElementById('f');
+  // keep the logo and the mat; drop everything you could click, and the live 3D view (the still is steadier)
   const css = `
-    .nav .links, .nav .spacer ~ *, .hero .btn, .features, .steps, footer, .landing > section:not(.hero) { display: none !important; }
-    .nav { border-bottom: 0 !important; padding-top: 34px !important; }
-    .nav .brand { font-size: 26px !important; }
+    .nav .links, .nav .spacer ~ *, .home-cta, .home-steps, .home-community, footer, .skip-link, .hero-sim .hero-stage { display: none !important; }
+    .nav { border-bottom: 0 !important; padding: 22px 40px 18px !important; }
+    .nav .brand span { font-size: 24px !important; }
     .nav .brand img { width: 34px !important; height: 34px !important; }
-    .hero { padding-top: 34px !important; }
-    .hero h1 { font-size: 66px !important; }`;
+    .home-mat { min-height: 556px !important; padding-top: 70px !important; padding-bottom: 60px !important; }
+    .home-copy h1 { font-size: 64px !important; }
+    .home-shot .drop { animation: none !important; }`;
   const inject = () => {
     const d = f.contentDocument;
-    if (!d?.querySelector('.hero')) return setTimeout(inject, 100);
+    if (!d?.querySelector('.home-mat')) return setTimeout(inject, 100);
     d.head.append(Object.assign(d.createElement('style'), { textContent: css }));
   };
   f.onload = inject;
