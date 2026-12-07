@@ -1030,6 +1030,30 @@ await test('catalog: no weapons', async () => {
   eq(Object.keys(EXAMPLES), ['lineFollower', 'avoider', 'blocksDemo']);
 });
 
+await test('parts list: line follower', async () => {
+  const { partsList, partsListText } = await import('../js/editor/parts-list.js');
+  const list = partsList(EXAMPLES.lineFollower().content);
+  eq(list.buy.map((r) => `${r.count} × ${r.label}${r.detail ? ', ' + r.detail : ''}`),
+    ['2 × Gear motor', '2 × Wheel, 66 mm', '1 × Ball caster', '2 × IR line sensor', '1 × Arduino Uno', '1 × Battery pack']);
+  eq(list.make, [{ name: 'Chassis', dims: '120 × 6 × 140 mm' }]);
+  const text = partsListText(list);
+  if (!text.startsWith('2 × Gear motor\n2 × Wheel, 66 mm\n')) throw new Error(text);
+  if (!/Parts to 3D print or cut\n  Chassis, 120 × 6 × 140 mm/.test(text)) throw new Error(text);
+  return text.split('\n').length + ' lines';
+});
+
+await test('parts list: empty and shapes-only robots', async () => {
+  const { partsList, partsListText } = await import('../js/editor/parts-list.js');
+  const empty = partsList({ objects: [] });
+  eq(empty, { buy: [], make: [] });
+  eq(partsListText(empty), 'Nothing to buy yet.');
+  const shapes = partsList({ objects: [newObject('box', { params: { x: 0.1, y: 0.02, z: 0.05 } })] });
+  eq(shapes, { buy: [], make: [{ name: 'Box', dims: '100 × 20 × 50 mm' }] });
+  if (!partsListText(shapes).includes('Parts to 3D print or cut')) throw new Error(partsListText(shapes));
+  const old = partsList({ objects: [{ id: 'x', type: 'weapon_cannon', name: 'Cannon', position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, params: {} }] });
+  eq(old.make, [{ name: 'Cannon', dims: '40 × 40 × 40 mm' }], 'old weapon parts are listed as boxes');
+});
+
 await test('icons: every catalog icon exists', async () => {
   const { icon } = await import('../js/ui/icons.js');
   const { CATALOG } = await import('../js/editor/catalog.js');
