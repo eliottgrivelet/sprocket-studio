@@ -11,3 +11,5 @@ dist/
 Thumbs.db
 *.tmp
 tests/pglite/
+
+mockups/

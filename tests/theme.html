@@ -21,7 +21,7 @@
     if (!currentUser()) await auth.signUp({ name: 'Demo', email: `demo${Date.now()}@example.com`, password: 'password123' });
     const P = await import('../js/data/projects.js');
     const { EXAMPLES } = await import('../js/data/seed.js');
-    const ex = EXAMPLES.battleBot();
+    const ex = (EXAMPLES[q.get('ex')] || EXAMPLES.battleBot)();
     const row = await P.createProject({ title: ex.title, content: ex.content });
     if (route === '/editor') route = `/project/${row.id}`;
   }
