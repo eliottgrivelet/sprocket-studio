@@ -7,7 +7,7 @@ import { editorTour, tourSeen } from '../ui/tour.js';
 import { h, clear, toast, download, popupMenu, pressable, modal } from '../ui/dom.js';
 import { partsList, partsListText, toolsFor } from './parts-list.js';
 import { stepStatus } from './steps.js';
-import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale, applyChoice, worksInTest } from './catalog.js';
+import { CATALOG, CATEGORIES, CONTROLLERS, newObject, massOf, customScale, applyChoice, worksInTest, motorOf, isWheel, wheelDims } from './catalog.js';
 import { LIBRARY_GROUPS } from './library/index.js';
 
 // Words a part can be found by: name, id, tags, group, and every size/material choice
@@ -180,7 +180,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   }
   // When a motor moves, carry its attached wheels along.
   function snapAttachedTo(motor) {
-    for (const o of content.objects) if (o.attach?.to === motor.id && o.type === 'wheel') { placeOnShaft(o, motor); view.setTransform(o); }
+    for (const o of content.objects) if (o.attach?.to === motor.id && isWheel(o)) { placeOnShaft(o, motor); view.setTransform(o); }
   }
 
   // ------------------------------------------------------------------ change tracking / save
@@ -307,10 +307,10 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     content.objects.push(o);
     const g = view.add(o);
     dropToFloor(o, g);
-    if (type === 'wheel') {
+    if (CATALOG[type].collider === 'wheel') {
       // auto-attach to the nearest motor without a wheel
       const taken = new Set(content.objects.filter((x) => x.attach?.to).map((x) => x.attach.to));
-      const motors = content.objects.filter((m) => CATALOG[m.type]?.motor && CATALOG[m.type].motor.kind !== 'servo' && !taken.has(m.id));
+      const motors = content.objects.filter((m) => ['dc', 'stepper', 'servo_cr'].includes(motorOf(m)?.kind) && !taken.has(m.id));
       if (motors.length) {
         motors.sort((a, b) => dist(a, o) - dist(b, o));
         o.attach = { to: motors[0].id };
@@ -332,11 +332,11 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   }
 
   function placeOnShaft(wheel, motor) {
-    const md = CATALOG[motor.type].motor;
+    const md = motorOf(motor);
     const mq = new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(motor.rotation.x), rad(motor.rotation.y), rad(motor.rotation.z), 'XYZ'));
     const axis = new THREE.Vector3(...md.axis).applyQuaternion(mq);
     const mount = new THREE.Vector3(...md.mount).applyQuaternion(mq).add(new THREE.Vector3(motor.position.x, motor.position.y, motor.position.z));
-    const p = mount.addScaledVector(axis, (wheel.params.w || 0.02) / 2 + 0.001);
+    const p = mount.addScaledVector(axis, (wheelDims(wheel).w || 0.02) / 2 + 0.001);
     wheel.position = { x: p.x, y: p.y, z: p.z };
     // wheel's own axis is local +X: align it with the shaft
     const wq = mq.clone();
@@ -681,7 +681,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
         s.addEventListener('change', () => {
           if (!applyChoice(o, key, s.value)) return;
           view.rebuild(o);
-          if (o.attach?.to) { const m = byId().get(o.attach.to); if (m && o.type === 'wheel') { placeOnShaft(o, m); view.setTransform(o); } }
+          if (o.attach?.to) { const m = byId().get(o.attach.to); if (m && isWheel(o)) { placeOnShaft(o, m); view.setTransform(o); } }
           view.select(sel, { gizmo: !ro }); changed(); renderPanels();
         });
         sec.append(h('div', { class: 'prop' }, label, s));
@@ -690,7 +690,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       const [k, suffix, step] = UI[unit];
       sec.append(h('div', { class: 'prop' }, suffix ? `${label} (${suffix})` : label, num(Math.round(o.params[key] * k * 100) / 100, (v) => {
         o.params[key] = unit === 'count' ? Math.max(1, Math.round(v)) : Math.max(unit === 'pct' ? 0.01 : 0.0002, v / k); view.rebuild(o);
-        if (o.attach?.to) { const m = byId().get(o.attach.to); if (m && o.type === 'wheel') { placeOnShaft(o, m); view.setTransform(o); } }
+        if (o.attach?.to) { const m = byId().get(o.attach.to); if (m && isWheel(o)) { placeOnShaft(o, m); view.setTransform(o); } }
         view.select(sel, { gizmo: !ro }); changed();
       })));
     }
@@ -709,6 +709,13 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     fixed.addEventListener('change', () => { o.fixed = fixed.checked; changed(); });
     sec.append(h('div', { class: 'prop' }, 'Anchored', h('label', { class: 'row tiny' }, fixed, 'fixed in place')));
     for (const [key, label, kind, choices] of d.props || []) {
+      if (kind === 'motor') { // driver boards: which motor this one drives
+        const ms = content.objects.filter((m) => choices.includes(motorOf(m)?.kind));
+        const s = h('select', { disabled: ro, 'aria-label': label }, h('option', { value: '' }, ms.length ? '— choose a motor —' : '— add a motor first —'),
+          ...ms.map((m) => h('option', { value: m.id, selected: o.props?.[key] === m.id }, m.name)));
+        s.addEventListener('change', () => { o.props = { ...(o.props || {}), [key]: s.value || undefined }; changed(); renderPanels(); });
+        sec.append(h('div', { class: 'prop' }, label, s));
+      }
       if (kind === 'select') {
         const s = h('select', { disabled: ro, 'aria-label': label }, ...choices.map(([v, l]) => h('option', { value: v, selected: (o.props?.[key] || choices[0][0]) === v }, l)));
         s.addEventListener('change', () => { o.props = { ...(o.props || {}), [key]: s.value }; changed(); });
@@ -730,7 +737,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       selA.addEventListener('change', () => {
         if (selA.value) {
           o.attach = { to: selA.value };
-          if (o.type === 'wheel') { placeOnShaft(o, byId().get(selA.value)); view.setTransform(o); }
+          if (isWheel(o)) { placeOnShaft(o, byId().get(selA.value)); view.setTransform(o); }
         } else delete o.attach;
         changed(); renderPanels();
       });

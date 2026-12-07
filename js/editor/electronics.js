@@ -22,7 +22,9 @@ export function boardOf(content) {
   return c ? CONTROLLERS[CATALOG[c.type].controller] : CONTROLLERS.arduino;
 }
 
-export const wireables = (content) => content.objects.filter((o) => CATALOG[o.type]?.pins);
+// Motors a driver board drives (L298N, TB6612, A4988, ESC) get their power from it, not from the controller's pins
+export const drivenMotors = (content) => new Set(content.objects.flatMap((o) => (CATALOG[o.type]?.driver ? [o.props?.motor, o.props?.motorA, o.props?.motorB] : []).filter(Boolean)));
+export const wireables = (content) => { const driven = drivenMotors(content); return content.objects.filter((o) => CATALOG[o.type]?.pins && !driven.has(o.id)); };
 
 export function ensureElectronics(content) {
   content.electronics ||= { controller: null, connections: {}, code: '', codeMode: 'code' };
@@ -48,6 +50,7 @@ export function validate(content) {
   const conns = content.electronics?.connections || {};
   const used = new Map();
   for (const o of comps) {
+    if (CATALOG[o.type].driver && !(o.props?.motor || o.props?.motorA || o.props?.motorB)) issues.push({ level: 'warn', text: `${o.name}: choose the motor it drives (Design panel, "Drives").` });
     const pins = CATALOG[o.type].pins;
     for (const p of pins) {
       const pin = conns[o.id]?.[p.name];
@@ -140,6 +143,13 @@ export class Hardware {
     this.encoders = new Map();
     this.watched = new Set();
     for (const o of content.objects) if (CATALOG[o.type]?.encoder || CATALOG[o.type]?.sim?.in === 'knob') this.encoders.set(o.id, { obj: o, q: 0, view: 0 });
+    // Driver boards (L298N, TB6612, A4988, ESC): which motor each one drives, from its "Drives" choices
+    this.driven = new Map(); // motor id -> { drv, ch: 'A' | 'B' | '' }
+    for (const o of content.objects) {
+      if (!CATALOG[o.type]?.driver) continue;
+      for (const [key, ch] of [['motor', ''], ['motorA', 'A'], ['motorB', 'B']]) if (o.props?.[key]) this.driven.set(o.props[key], { drv: o, ch });
+    }
+    this.stepCounts = new Map(); // step/dir driver id -> steps (DIR HIGH counts up)
   }
 
   onBus(id) { const { SDA, SCL } = this.board.i2c || {}; const m = this.byComp.get(id); return m?.SDA === SDA && m?.SCL === SCL; }
@@ -247,7 +257,12 @@ export class Hardware {
   // --- interpreter-facing API
   pinMode(pin, mode) { this.modes.set(pin, mode); }
   write(pin, v) {
+    const was = this.values.get(pin) || 0;
     this.values.set(pin, v);
+    if (v > 0 && was === 0) for (const { obj, pin: name } of this.byPin.get(pin) || []) { // a STEP pulse: one step, the way DIR says, if enabled (EN low or unwired)
+      if (name !== 'STEP' || CATALOG[obj.type]?.driver !== 'stepdir' || this.level(obj, 'EN') > 0.5) continue;
+      this.stepCounts.set(obj.id, (this.stepCounts.get(obj.id) || 0) + (this.level(obj, 'DIR') > 0.5 ? 1 : -1));
+    }
     for (const { obj } of this.byPin.get(pin) || []) if (obj.type === 'stepper') (this.dirtySteppers ||= new Set()).add(obj);
   }
   // Called by the interpreter whenever time passes (delay, or a frame boundary).
@@ -319,12 +334,36 @@ export class Hardware {
   pinOf(obj, name) { return this.byComp.get(obj.id)?.[name]; }
   level(obj, name) { const p = this.pinOf(obj, name); return p == null ? 0 : (this.values.get(p) || 0) / 255; }
   motorSpeed(obj) { // -1..1
+    if (this.driven.has(obj.id)) return this.driverSpeed(obj);
     const s = this.level(obj, 'IN1') - this.level(obj, 'IN2');
     return obj.props?.invert ? -s : s;
   }
   servoAngle(obj) { const p = this.pinOf(obj, 'SIG'); return p == null ? 90 : (this.servoAngles.get(p) ?? 90); }
   gripperAngle(obj) { const p = this.pinOf(obj, 'SIG'); return p == null ? 0 : (this.servoAngles.get(p) ?? 0); } // unwired = open
-  stepperHalfSteps(obj) { const s = this.steppers?.get(obj.id); return s ? (obj.props?.invert ? -s.pos : s.pos) : 0; }
+  stepperHalfSteps(obj) { if (this.driven.has(obj.id)) return this.stepDirSteps(obj);
+    const s = this.steppers?.get(obj.id); return s ? (obj.props?.invert ? -s.pos : s.pos) : 0; }
+  // --- motor driver boards
+  drivenBy(obj) { return this.driven.get(obj.id); }
+  // H-bridge boards: direction from the two IN pins, speed from the enable PWM. -1..1
+  driverSpeed(obj) {
+    const { drv, ch } = this.driven.get(obj.id), t = CATALOG[drv.type].driver;
+    const hi = (n) => this.level(drv, n) > 0.5 ? 1 : 0;
+    const en = (n) => this.pinOf(drv, n) == null ? 1 : this.level(drv, n); // L298N: no wire = jumper on = full speed
+    let s = 0;
+    if (t === 'l298n') s = ch === 'B' ? (hi('IN3') - hi('IN4')) * en('ENB') : (hi('IN1') - hi('IN2')) * en('ENA');
+    else if (t === 'tb6612') s = hi('STBY') ? (ch === 'B' ? (hi('BIN1') - hi('BIN2')) * this.level(drv, 'PWMB') : (hi('AIN1') - hi('AIN2')) * this.level(drv, 'PWMA')) : 0;
+    return obj.props?.invert ? -s : s;
+  }
+  // ESC: Servo pulses 1000 µs (stop) to 2000 µs (full) -> 0..1; no signal = off
+  escThrottle(obj) {
+    const e = this.driven.get(obj.id);
+    if (!e || CATALOG[e.drv.type].driver !== 'esc') return 0;
+    const p = this.pinOf(e.drv, 'SIG');
+    if (p == null || !this.servoAngles.has(p)) return 0;
+    const us = 544 + (this.servoAngles.get(p) * (2400 - 544)) / 180;
+    return Math.min(1, Math.max(0, (us - 1000) / 1000));
+  }
+  stepDirSteps(obj) { const e = this.driven.get(obj.id); return e ? (this.stepCounts.get(e.drv.id) || 0) * (obj.props?.invert ? -1 : 1) : 0; }
   stepperOn(obj) { return !!this.steppers?.get(obj.id)?.on; }
   toneOf(obj) { const p = this.pinOf(obj, 'SIG'); if (p == null) return 0; return this.tones.get(p) || (this.values.get(p) > 0 ? 2000 : 0); }
 }

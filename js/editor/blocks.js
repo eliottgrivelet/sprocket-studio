@@ -55,7 +55,7 @@ function defineBlocks(B) {
     this.setColour(168); this.setDeletable(false); this.setTooltip('setup() runs once, loop() runs forever.');
   });
   def('motor_set', function () {
-    this.appendValueInput('SPEED').setCheck('Number').appendField('set motor').appendField(new B.FieldDropdown(comps(['motor_bo', 'motor_dc'])), 'C').appendField('speed');
+    this.appendValueInput('SPEED').setCheck('Number').appendField('set motor').appendField(new B.FieldDropdown(comps(['motor_bo', 'motor_dc', 'motor_enc', 'linear_actuator'])), 'C').appendField('speed');
     this.setInputsInline(true); this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.robot);
     this.setTooltip('-255 (full reverse) to 255 (full forward)');
   });
@@ -64,8 +64,19 @@ function defineBlocks(B) {
     this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.robot);
   });
   def('servo_write', function () {
-    this.appendValueInput('ANGLE').setCheck('Number').appendField('set servo').appendField(new B.FieldDropdown(comps(['servo', 'servo_cr'])), 'C').appendField('to angle');
+    this.appendValueInput('ANGLE').setCheck('Number').appendField('set servo').appendField(new B.FieldDropdown(comps(['servo', 'servo_cr', 'servo_sg90', 'servo_mg996r'])), 'C').appendField('to angle');
     this.setInputsInline(true); this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.robot);
+  });
+  def('stepdir_move', function () {
+    this.appendValueInput('N').setCheck('Number').appendField('move').appendField(new B.FieldDropdown(comps(['nema17', 'closed_loop_stepper', 'leadscrew_stage'])), 'C');
+    this.appendDummyInput().appendField('steps');
+    this.setInputsInline(true); this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.robot);
+    this.setTooltip('Through its A4988 driver: 200 steps = one turn (1.8° each). Negative steps go the other way. Waits until done.');
+  });
+  def('esc_power', function () {
+    this.appendValueInput('P').setCheck('Number').appendField('set brushless').appendField(new B.FieldDropdown(comps(['bldc_outrunner', 'bldc_inrunner'])), 'C').appendField('power %');
+    this.setInputsInline(true); this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.robot);
+    this.setTooltip('0 = stopped, 100 = full power, through its ESC.');
   });
   def('stepper_step', function () {
     this.appendValueInput('N').setCheck('Number').appendField('turn stepper').appendField(new B.FieldDropdown(comps(['stepper'])), 'C');
@@ -230,6 +241,8 @@ const TOOLBOX = {
       { kind: 'block', type: 'motor_stop_all' },
       { kind: 'block', type: 'servo_write', inputs: { ANGLE: { shadow: { type: 'math_number', fields: { NUM: 90 } } } } },
       { kind: 'block', type: 'stepper_step', inputs: { N: { shadow: { type: 'math_number', fields: { NUM: 512 } } }, RPM: { shadow: { type: 'math_number', fields: { NUM: 12 } } } } },
+      { kind: 'block', type: 'stepdir_move', inputs: { N: { shadow: { type: 'math_number', fields: { NUM: 200 } } } } },
+      { kind: 'block', type: 'esc_power', inputs: { P: { shadow: { type: 'math_number', fields: { NUM: 30 } } } } },
       { kind: 'block', type: 'gripper_set' },
       { kind: 'block', type: 'led_set' },
       { kind: 'block', type: 'part_power' },
@@ -299,7 +312,39 @@ function makeGenerator(B) {
   };
 
   F.arduino_program = (b) => { g.setupCode = g.statementToCode(b, 'SETUP'); g.loopCode = g.statementToCode(b, 'LOOP'); return ''; };
-  F.motor_set = (b) => { g.uses.add('motor'); const id = b.getFieldValue('C'); return `setMotor(${need(id, 'IN1', b)}, ${need(id, 'IN2', b)}, ${val(b, 'SPEED')});\n`; };
+  // the driver board (if any) that drives this motor
+  const driverOf = (id) => {
+    for (const o of ctx.content?.objects || []) {
+      if (!CATALOG[o.type]?.driver) continue;
+      if (o.props?.motor === id) return { drv: o, ch: '' };
+      if (o.props?.motorA === id) return { drv: o, ch: 'A' };
+      if (o.props?.motorB === id) return { drv: o, ch: 'B' };
+    }
+    return null;
+  };
+  F.stepdir_move = (b) => {
+    const id = b.getFieldValue('C'), d = driverOf(id);
+    if (!d) { g.missing.add(`${b.getField('C')?.getText?.() || 'stepper'} (no A4988 driving it)`); return ''; }
+    g.uses.add('stepdir');
+    return `stepDir(${need(d.drv.id, 'STEP', b)}, ${need(d.drv.id, 'DIR', b)}, ${val(b, 'N')});\n`;
+  };
+  F.esc_power = (b) => {
+    const id = b.getFieldValue('C'), d = driverOf(id);
+    if (!d) { g.missing.add(`${b.getField('C')?.getText?.() || 'motor'} (no ESC driving it)`); return ''; }
+    g.servos.add(d.drv.id); g.escs.add(d.drv.id); need(d.drv.id, 'SIG', b);
+    return `${servoVar(d.drv.id)}.writeMicroseconds(1000 + 10 * constrain(${val(b, 'P')}, 0, 100));\n`;
+  };
+  F.motor_set = (b) => {
+    const id = b.getFieldValue('C'), d = driverOf(id);
+    if (d && ['l298n', 'tb6612'].includes(CATALOG[d.drv.type].driver)) { // through an H-bridge board
+      g.uses.add('driver');
+      const l = CATALOG[d.drv.type].driver === 'l298n', B = d.ch === 'B';
+      const pin = (n) => pinOf(d.drv.id, n) ?? -1;
+      if (!l) { const s = pinOf(d.drv.id, 'STBY'); if (s == null) need(d.drv.id, 'STBY', b); else g.stbys.add(s); }
+      return `setDriver(${pin(l ? (B ? 'ENB' : 'ENA') : (B ? 'PWMB' : 'PWMA'))}, ${need(d.drv.id, l ? (B ? 'IN3' : 'IN1') : (B ? 'BIN1' : 'AIN1'), b)}, ${need(d.drv.id, l ? (B ? 'IN4' : 'IN2') : (B ? 'BIN2' : 'AIN2'), b)}, ${val(b, 'SPEED')});\n`;
+    }
+    g.uses.add('motor'); return `setMotor(${need(id, 'IN1', b)}, ${need(id, 'IN2', b)}, ${val(b, 'SPEED')});\n`;
+  };
   F.motor_stop_all = () => {
     g.uses.add('motor');
     return (ctx.content?.objects || []).filter((o) => CATALOG[o.type]?.motor?.kind === 'dc')
@@ -401,7 +446,7 @@ const stripVar = (id) => 'strip_' + id.replace(/[^A-Za-z0-9_]/g, '_');
 
 export function generate(B, gen, ws, content) {
   ctx.content = content;
-  Object.assign(gen, { uses: new Set(), servos: new Set(), steppers: new Set(), encoders: new Set(), strips: new Set(), vars: new Set(), missing: new Set(), setupCode: '', loopCode: '' });
+  Object.assign(gen, { uses: new Set(), servos: new Set(), escs: new Set(), stbys: new Set(), steppers: new Set(), encoders: new Set(), strips: new Set(), vars: new Set(), missing: new Set(), setupCode: '', loopCode: '' });
   gen.init?.(ws);
   for (const top of ws.getTopBlocks(true)) if (top.type === 'arduino_program') gen.blockToCode(top);
   const conns = content.electronics?.connections || {};
@@ -441,6 +486,8 @@ export function generate(B, gen, ws, content) {
   if (gen.uses.has('motor')) out.push('', 'void setMotor(int in1, int in2, int speed) {', '  speed = constrain(speed, -255, 255);',
     '  if (in1 < 0 || in2 < 0) return;', '  if (speed >= 0) { analogWrite(in1, speed); analogWrite(in2, 0); }',
     '  else { analogWrite(in1, 0); analogWrite(in2, -speed); }', '}');
+  if (gen.uses.has('driver')) out.push('', '// H-bridge board: direction on two pins, speed as PWM on the enable pin (-1 = not wired, full speed)', 'void setDriver(int en, int in1, int in2, int speed) {', '  speed = constrain(speed, -255, 255);', '  digitalWrite(in1, speed > 0 ? HIGH : LOW);', '  digitalWrite(in2, speed < 0 ? HIGH : LOW);', '  if (en >= 0) analogWrite(en, abs(speed));', '}');
+  if (gen.uses.has('stepdir')) out.push('', '// Step/direction driver (A4988): one pulse on STEP per step', 'void stepDir(int stepPin, int dirPin, long steps) {', '  digitalWrite(dirPin, steps >= 0 ? HIGH : LOW);', '  for (long i = 0; i < abs(steps); i++) {', '    digitalWrite(stepPin, HIGH);', '    delayMicroseconds(800);', '    digitalWrite(stepPin, LOW);', '    delayMicroseconds(800);', '  }', '}');
   if (gen.uses.has('distance')) out.push('', 'long readDistanceCm(int trig, int echo) {', '  digitalWrite(trig, LOW);', '  delayMicroseconds(2);',
     '  digitalWrite(trig, HIGH);', '  delayMicroseconds(10);', '  digitalWrite(trig, LOW);', '  long us = pulseIn(echo, HIGH);', '  return us / 58;', '}');
   out.push('', 'void setup() {', '  Serial.begin(9600);');
@@ -454,7 +501,8 @@ export function generate(B, gen, ws, content) {
       out.push(`  pinMode(${pin}, ${up ? 'INPUT_PULLUP' : ['in', 'analog', 'int'].includes(p.role) ? 'INPUT' : 'OUTPUT'}); // ${o.name} ${p.name}`);
     }
   }
-  for (const id of gen.servos) { const pin = conns[id]?.SIG; if (pin != null) out.push(`  ${servoVar(id)}.attach(${pin});`); }
+  for (const id of gen.servos) { const pin = conns[id]?.SIG; if (pin != null) out.push(`  ${servoVar(id)}.attach(${pin});`); if (gen.escs.has(id)) out.push(`  ${servoVar(id)}.writeMicroseconds(1000); // ESC armed at zero power`); }
+  for (const s of gen.stbys) out.push(`  digitalWrite(${s}, HIGH); // TB6612 out of standby`);
   for (const id of gen.encoders) { const a = conns[id]?.A; if (a != null) out.push(`  attachInterrupt(digitalPinToInterrupt(${a}), ${encVar(id)}_pulse, RISING);`); }
   if (gen.uses.has('oled')) out.push('  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);', '  display.clearDisplay();', '  display.setTextColor(WHITE, BLACK);', '  display.display();');
   for (const id of gen.strips) out.push(`  ${stripVar(id)}.begin();`, `  ${stripVar(id)}.show();`);

@@ -1435,6 +1435,192 @@ void loop() { int a = digitalRead(2); if (a != last && a == LOW) { if (digitalRe
     if (!(col[0] > 0.95 && col[1] < 0.05 && col[2] < 0.05) || !st.R?.on) throw new Error(`rgb ${col} relay ${st.R?.on} ${r.serial.slice(-60).replace(/"/g, '')}`);
     return 'stick right+down = red, limit pressed = relay on';
   });
+  // ---- Stage 5: motion parts
+  // Four gear motors, one per corner, each with a library wheel; right-side motors face the other way (and are inverted).
+  const fourWheeler = (wheel, hands = {}) => {
+    const objs = [newObject('plate', { id: 'C', position: V(0, 0.044, 0), params: { x: 0.12, y: 0.006, z: 0.16 } }),
+      newObject('arduino', { id: 'U', position: V(0, 0.0478, -0.02) })];
+    const conns = {};
+    const pins = { FL: [2, 3], FR: [4, 5], RL: [6, 7], RR: [8, 12] };
+    for (const [k, x, z] of [['FL', 1, 1], ['FR', -1, 1], ['RL', 1, -1], ['RR', -1, -1]]) {
+      objs.push(newObject('motor_bo', { id: `M${k}`, position: V(0.025 * x, 0.03, 0.055 * z), rotation: V(0, x > 0 ? 0 : 180, 0), props: { invert: x < 0 } }));
+      const w = newObject(wheel, { id: `W${k}`, position: V((0.025 + 0.042 + 0.021) * x, 0.03, 0.055 * z), rotation: V(0, x > 0 ? 0 : 180, 0), attach: { to: `M${k}` } });
+      Object.assign(w.params, CATALOG[wheel].params, { d: 60 }, hands[k] ? { hand: hands[k] } : {});
+      objs.push(w);
+      conns[`M${k}`] = { IN1: pins[k][0], IN2: pins[k][1] };
+    }
+    return { objects: objs, electronics: { controller: 'U', connections: conns, code: '' } };
+  };
+  const drive = (dirs) => `void setup() {\n${Object.entries(dirs).map(([k, s]) => {
+    const p = { FL: [2, 3], FR: [4, 5], RL: [6, 7], RR: [8, 12] }[k];
+    return `  digitalWrite(${p[0]}, ${s > 0 ? 'HIGH' : 'LOW'}); digitalWrite(${p[1]}, ${s < 0 ? 'HIGH' : 'LOW'});`;
+  }).join('\n')}\n}\nvoid loop() { delay(100); }`;
+  const travel = async (content, seconds, each) => {
+    const r = await runSim(content, 0.4);
+    const p0 = r.sim.parts.get('C').group.getWorldPosition(new THREE.Vector3());
+    for (let i = 0; i < seconds * 60; i++) { r.sim.update(1 / 60); each?.(r.sim, i / 60); }
+    const p1 = r.sim.parts.get('C').group.getWorldPosition(new THREE.Vector3());
+    const out = { dx: p1.x - p0.x, dz: p1.z - p0.z, errors: r.errors, sim: r.sim };
+    r.done();
+    return out;
+  };
+  await test('library sims: mecanum robot strafes sideways', async () => {
+    const c = fourWheeler('mecanum_wheel', { FL: 'left', RR: 'left', FR: 'right', RL: 'right' });
+    c.electronics.code = drive({ FL: 1, FR: -1, RL: -1, RR: 1 });
+    const s = await travel(c, 2);
+    const f = fourWheeler('mecanum_wheel', { FL: 'left', RR: 'left', FR: 'right', RL: 'right' });
+    f.electronics.code = drive({ FL: 1, FR: 1, RL: 1, RR: 1 });
+    const g = await travel(f, 2);
+    if (s.errors.length) throw new Error(s.errors.join('; '));
+    if (!(Math.abs(s.dx) > 0.2 && Math.abs(s.dz) < Math.abs(s.dx) * 0.3)) throw new Error(`strafe dx ${s.dx.toFixed(3)} dz ${s.dz.toFixed(3)}`);
+    if (!(g.dz > 0.2 && Math.abs(g.dx) < g.dz * 0.3)) throw new Error(`forward dx ${g.dx.toFixed(3)} dz ${g.dz.toFixed(3)}`);
+    return `strafe ${s.dx.toFixed(2)} m sideways (dz ${s.dz.toFixed(2)}); forward ${g.dz.toFixed(2)} m`;
+  });
+  await test('library sims: omni wheel rolls freely sideways', async () => {
+    const push = (sim, t) => { if (t < 1 / 60) for (const h of sim.robotBodies) sim.world.getRigidBody(h).setLinvel({ x: 0.5, y: 0, z: 0 }, true); };
+    const c = fourWheeler('omni_wheel'); c.electronics.code = 'void setup() {} void loop() { delay(100); }';
+    const omni = await travel(c, 0.8, push);
+    const n = fourWheeler('solid_wheel'); n.electronics.code = c.electronics.code;
+    const plain = await travel(n, 0.8, push);
+    if (!(omni.dx > 0.15 && plain.dx < 0.06)) throw new Error(`pushed sideways: omni ${omni.dx.toFixed(3)} m, plain wheels ${plain.dx.toFixed(3)} m`);
+    return `omni coasts ${omni.dx.toFixed(2)} m, plain wheels ${plain.dx.toFixed(3)} m`;
+  });
+  await test('library sims: A4988 STEP pulses turn NEMA 17 by 1.8° each', async () => {
+    const c = rig([newObject('nema17', { id: 'N', position: V(0, 0.1, 0), fixed: true }), newObject('a4988', { id: 'D', position: V(0.1, 0.01, 0), props: { motor: 'N' } }),
+      newObject('box', { id: 'A', position: V(0.045, 0.1, 0.02), params: { x: 0.006, y: 0.006, z: 0.05 }, attach: { to: 'N' } })],
+    { D: { STEP: 3, DIR: 4, EN: 8 } }, '');
+    c.electronics.code = `void setup() { pinMode(3, OUTPUT); pinMode(4, OUTPUT); pinMode(8, OUTPUT); digitalWrite(8, LOW); digitalWrite(4, HIGH);
+  for (int i = 0; i < 50; i++) { digitalWrite(3, HIGH); delayMicroseconds(500); digitalWrite(3, LOW); delay(5); } }
+void loop() { delay(100); }`;
+    const r = await runSim(c, 2);
+    const b = r.sim.bindings.find((x) => x.motorObj.id === 'N');
+    const ang = b ? r.sim.shaftAngle(b) * 180 / Math.PI : NaN; r.done();
+    if (!(Math.abs(ang - 90) < 4)) throw new Error(`50 pulses turned ${ang.toFixed(1)}°, want 90°`);
+    return `50 pulses -> ${ang.toFixed(1)}°`;
+  });
+  await test('library sims: L298N ENA PWM sets wheel speed', async () => {
+    const speed = async (ena) => {
+      const c = rig([newObject('motor_bo', { id: 'M', position: V(0, 0.1, 0), fixed: true }), newObject('wheel', { id: 'W', position: V(0.056, 0.1, 0), attach: { to: 'M' } }),
+        newObject('l298n', { id: 'D', position: V(0.1, 0.01, 0), props: { motorA: 'M' } })], { D: { ENA: 5, IN1: 7, IN2: 8 } }, '', `digitalWrite(7, HIGH); digitalWrite(8, LOW); analogWrite(5, ${ena});`);
+      const r = await runSim(c, 1);
+      const b = r.sim.bindings.find((x) => x.motorObj.id === 'M');
+      const w = r.sim.shaftSpeed ? r.sim.shaftSpeed(b) : NaN; r.done();
+      return w;
+    };
+    const full = await speed(255), half = await speed(128), off = await speed(0);
+    if (!(full > 15 && Math.abs(half / full - 0.5) < 0.1 && Math.abs(off) < 0.5)) throw new Error(`full ${full?.toFixed(1)} half ${half?.toFixed(1)} off ${off?.toFixed(1)} rad/s`);
+    return `ENA 255 -> ${full.toFixed(1)} rad/s, 128 -> ${half.toFixed(1)}, 0 -> ${off.toFixed(1)}`;
+  });
+  await test('library sims: TB6612 drives a motor only when STBY is HIGH', async () => {
+    const speed = async (stby) => {
+      const c = rig([newObject('motor_bo', { id: 'M', position: V(0, 0.1, 0), fixed: true }), newObject('wheel', { id: 'W', position: V(0.056, 0.1, 0), attach: { to: 'M' } }),
+        newObject('tb6612', { id: 'D', position: V(0.1, 0.01, 0), props: { motorA: 'M' } })], { D: { PWMA: 5, AIN1: 7, AIN2: 8, STBY: 9 } }, '', `digitalWrite(7, HIGH); digitalWrite(8, LOW); analogWrite(5, 255); digitalWrite(9, ${stby});`);
+      const r = await runSim(c, 1);
+      const w = r.sim.shaftSpeed(r.sim.bindings.find((x) => x.motorObj.id === 'M')); r.done();
+      return w;
+    };
+    const on = await speed('HIGH'), off = await speed('LOW');
+    if (!(on > 15 && Math.abs(off) < 0.5)) throw new Error(`STBY high ${on.toFixed(1)}, low ${off.toFixed(1)} rad/s`);
+    return `STBY HIGH ${on.toFixed(1)} rad/s, LOW ${off.toFixed(1)}`;
+  });
+  await test('library sims: ESC + prop pushes a boat forward', async () => {
+    const run = async (throttle, prop = true) => {
+      const objs = [newObject('hull', { id: 'C', position: V(0, 0.001, 0) }),
+        newObject("box", { id: "K", position: V(-0.15, 0.1425, 0), params: { x: 0.02, y: 0.075, z: 0.02 } }),
+        newObject("bldc_outrunner", { id: "M", position: V(-0.15, 0.194, 0) }),
+        newObject("esc", { id: "E", position: V(0.05, 0.111, 0), props: { motor: 'M' } }), newObject("arduino", { id: "U", position: V(0.12, 0.1068, 0) })];
+      if (prop) objs.push(newObject("propeller", { id: "P", position: V(-0.126, 0.194, 0), attach: { to: 'M' } }));
+      const c = { objects: objs, electronics: { controller: 'U', connections: { E: { SIG: 9 } }, code: `#include <Servo.h>
+Servo esc;
+void setup() { esc.attach(9); esc.writeMicroseconds(1000); delay(500); esc.writeMicroseconds(${throttle}); }
+void loop() { delay(100); }` } };
+      return travel(c, 2);
+    };
+    const go = await run(1700), idle = await run(1000), bare = await run(1700, false);
+    if (go.errors.length) throw new Error(go.errors.join('; '));
+    if (!(go.dx > 0.3 && Math.abs(go.dz) < go.dx * 0.3)) throw new Error(`throttle 1700: dx ${go.dx.toFixed(3)} dz ${go.dz.toFixed(3)}`);
+    if (Math.abs(idle.dx) > 0.02 || Math.abs(bare.dx) > 0.02) throw new Error(`idle moved ${idle.dx.toFixed(3)}, no prop moved ${bare.dx.toFixed(3)}`);
+    return `throttle 1700 -> ${go.dx.toFixed(2)} m in 2 s; idle and prop-less stay put`;
+  });
+  await test('library sims: linear actuator extends at its rated speed and stops at the end', async () => {
+    const pos = async (seconds) => {
+      const c = rig([newObject('linear_actuator', { id: 'L', position: V(0, 0.1, 0), fixed: true }),
+        newObject('box', { id: 'B', position: V(0.13, 0.1, 0), params: { x: 0.01, y: 0.01, z: 0.01 }, attach: { to: 'L' } })], { L: { IN1: 5, IN2: 6 } }, '', 'digitalWrite(5, HIGH); digitalWrite(6, LOW);');
+      const r = await runSim(c, seconds);
+      const x = r.sim.parts.get('B').group.getWorldPosition(new THREE.Vector3()).x; r.done();
+      return (x - 0.13) * 1000;
+    };
+    const two = await pos(2), far = await pos(14);
+    if (!(Math.abs(two - 20) < 4)) throw new Error(`2 s moved ${two.toFixed(1)} mm, want 20 (10 mm/s)`);
+    if (!(Math.abs(far - 100) < 4)) throw new Error(`14 s moved ${far.toFixed(1)} mm, want the 100 mm stroke`);
+    return `2 s -> ${two.toFixed(1)} mm; 14 s -> ${far.toFixed(1)} mm (stroke 100)`;
+  });
+  await test('library sims: lead-screw stage moves 8 mm per 200 steps', async () => {
+    const c = rig([newObject('leadscrew_stage', { id: 'S', position: V(0, 0.1, 0), fixed: true }), newObject('a4988', { id: 'D', position: V(0.2, 0.01, 0), props: { motor: 'S' } }),
+      newObject('box', { id: 'B', position: V(0, 0.13, 0), params: { x: 0.02, y: 0.01, z: 0.02 }, attach: { to: 'S' } })], { D: { STEP: 3, DIR: 4, EN: 8 } }, '');
+    c.electronics.code = `void setup() { pinMode(3, OUTPUT); pinMode(4, OUTPUT); digitalWrite(4, HIGH);
+  for (int i = 0; i < 400; i++) { digitalWrite(3, HIGH); delayMicroseconds(500); digitalWrite(3, LOW); delay(2); } }
+void loop() { delay(100); }`;
+    const r = await runSim(c, 3);
+    const x = r.sim.parts.get('B').group.getWorldPosition(new THREE.Vector3()).x * 1000; r.done();
+    if (!(Math.abs(x - 16) < 1)) throw new Error(`400 steps moved ${x.toFixed(2)} mm, want 16`);
+    return `400 steps -> ${x.toFixed(2)} mm`;
+  });
+  await test('library sims: MG996R and SG90 servos turn an arm to the commanded angle', async () => {
+    const out = [];
+    for (const type of ['servo_mg996r', 'servo_sg90']) {
+      const d = CATALOG[type];
+      const m = new THREE.Vector3(...d.motor.mount);
+      const c = rig([newObject(type, { id: 'S', position: V(0, 0.1, 0), fixed: true }),
+        newObject('box', { id: 'A', position: V(m.x + 0.02, 0.1 + m.y + 0.004, 0), params: { x: 0.04, y: 0.004, z: 0.008 }, attach: { to: 'S' } })], { S: { SIG: 9 } }, '');
+      c.electronics.code = '#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); s.write(150); }\nvoid loop() { delay(100); }';
+      const r = await runSim(c, 1.5);
+      const ang = r.sim.shaftAngle(r.sim.bindings[0]) * 180 / Math.PI; r.done();
+      out.push(ang);
+    }
+    if (out.some((a) => Math.abs(a - 60) > 5)) throw new Error(`angles ${out.map((a) => a.toFixed(1))}, want 60 (150 - 90)`);
+    if (!(CATALOG.servo_mg996r.motor.torque > CATALOG.servo_sg90.motor.torque * 4)) throw new Error('MG996R should be much stronger');
+    return out.map((a) => a.toFixed(1)).join('°, ') + '°';
+  });
+  await test('library sims: a motor driven through an L298N needs no pins of its own; a driver with no motor warns', () => {
+    const content = { objects: [newObject('arduino', { id: 'U' }), newObject('motor_bo', { id: 'M' }), newObject('l298n', { id: 'D', props: { motorA: 'M' } }), newObject('a4988', { id: 'S' })],
+      electronics: { controller: 'U', connections: {} } };
+    autoWire(content);
+    const c = content.electronics.connections, v = validate(content);
+    if (c.M && Object.keys(c.M).length) throw new Error(`auto-wire gave the driven motor pins ${JSON.stringify(c.M)}`);
+    if (!c.D?.IN1 || !c.S?.STEP) throw new Error(`drivers not wired ${JSON.stringify(c)}`);
+    if (v.issues.some((i) => i.level === 'error')) throw new Error(v.issues.map((i) => i.text).join('; '));
+    if (!v.issues.some((i) => i.text.includes('choose the motor it drives'))) throw new Error('no warning for the A4988 that drives nothing');
+    return v.issues.map((i) => i.text).join('; ');
+  });
+  await test('Blockly: motors through an L298N / TB6612, A4988 steppers and ESCs generate compiling code', async () => {
+    const num = (n) => ({ shadow: { type: 'math_number', fields: { NUM: n } } });
+    const content = { objects: [newObject('arduino', { id: 'U' }), newObject('motor_bo', { id: 'L', name: 'Left' }), newObject('motor_bo', { id: 'R', name: 'Right' }),
+      newObject('l298n', { id: 'D', props: { motorA: 'L' } }), newObject('tb6612', { id: 'T', props: { motorB: 'R' } }), newObject('nema17', { id: 'N', name: 'Lift' }),
+      newObject('a4988', { id: 'S', props: { motor: 'N' } }), newObject('bldc_outrunner', { id: 'B', name: 'Fan' }), newObject('esc', { id: 'E', props: { motor: 'B' } }), newObject('servo_mg996r', { id: 'V', name: 'Elbow' })],
+    electronics: { controller: 'U', codeMode: 'blocks', connections: { D: { ENA: 5, IN1: 7, IN2: 8 }, T: { PWMB: 6, BIN1: 12, BIN2: 13, STBY: 4 }, S: { STEP: 2, DIR: 3 }, E: { SIG: 9 }, V: { SIG: 10 } },
+      blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', x: 10, y: 10, inputs: { LOOP: { block: {
+        type: 'motor_set', fields: { C: 'L' }, inputs: { SPEED: num(200) }, next: { block: { type: 'motor_set', fields: { C: 'R' }, inputs: { SPEED: num(-150) },
+          next: { block: { type: 'stepdir_move', fields: { C: 'N' }, inputs: { N: num(200) },
+            next: { block: { type: 'esc_power', fields: { C: 'B' }, inputs: { P: num(40) },
+              next: { block: { type: 'servo_write', fields: { C: 'V' }, inputs: { ANGLE: num(45) } } } } } } } } } } } } }] } } } };
+    ensureElectronics(content);
+    const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
+    const { mountBlocks } = await import('../js/editor/blocks.js');
+    const code = await new Promise((res) => { mountBlocks(host, { content, onChange: (c) => res(c) }); });
+    host.remove();
+    const e = check(code);
+    if (e) throw new Error(`${e.message}\n${code}`);
+    for (const want of ['setDriver(5, 7, 8, 200);', 'setDriver(6, 12, 13, -150);', 'digitalWrite(4, HIGH);', 'stepDir(2, 3, 200);', 'servo_E.attach(9);', 'servo_E.writeMicroseconds(1000);', 'servo_E.writeMicroseconds(1000 + 10 * constrain(40, 0, 100));', 'servo_V.write(45);'])
+      if (!code.includes(want)) throw new Error(`missing "${want}" in\n${code}`);
+    return 'ok';
+  });
+  await test('library sims: the Stage 5 parts are in the catalog, wireable or attachable, with tips', () => {
+    const ids = ['mecanum_wheel', 'omni_wheel', 'linear_actuator', 'leadscrew_stage', 'nema17', 'a4988', 'l298n', 'tb6612', 'bldc_outrunner', 'esc', 'propeller', 'servo_mg996r', 'servo_sg90'];
+    const bad = ids.filter((id) => !(CATALOG[id] && worksInTest(CATALOG[id]) && CATALOG[id].tip));
+    if (bad.length) throw new Error(bad.join(', '));
+    return `${ids.length} parts`;
+  });
   await test('library sims: the 16 Stage 4 parts are wireable, work in Test and have a tip', () => {
     const ids = ['relay', 'solenoid', 'vibration_motor', 'limit_switch', 'reed_switch', 'hall_sensor', 'break_beam', 'line_array', 'tilt_switch', 'toggle_switch', 'joystick', 'rotary_encoder', 'fsr', 'ldr', 'rgb_led'];
     const bad = ids.filter((id) => !(CATALOG[id]?.pins?.length && worksInTest(CATALOG[id]) && CATALOG[id].tip && (CATALOG[id].category === 'electronics' || id === 'solenoid')));
