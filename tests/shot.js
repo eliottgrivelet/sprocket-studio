@@ -53,6 +53,29 @@ if (q.get('gadgets')) { // OLED + knob + encoder motor, running in the simulator
   await sleep(300);
   [...document.querySelectorAll('.modes button')].find((b) => b.textContent.includes(q.get('mode') || 'SIMULATE'))?.click();
 }
+if (q.get('displays')) { // 16x2 LCD weather station + TM1637 stopwatch, running in the simulator
+  const { auth } = await import('../js/data/db.js');
+  const { newObject } = await import('../js/editor/catalog.js');
+  const { SKETCHES } = await import('../js/editor/sketches.js');
+  await auth.signUp({ name: 'Shot', email: `shot${Date.now()}@x.io`, password: 'password123' }).catch(() => {});
+  const p = (x, y, z) => ({ x, y, z });
+  const objects = [
+    newObject('plate', { id: 'B', position: p(0, 0.003, 0), params: { x: 0.16, y: 0.006, z: 0.12 } }),
+    newObject('arduino', { id: 'U', position: p(-0.04, 0.0068, -0.025) }),
+    newObject('lcd1602', { id: 'L', position: p(0.02, 0.0068, 0.03) }),
+    newObject('tm1637', { id: 'T', position: p(0.045, 0.0068, -0.03) }),
+    newObject('bmp280', { id: 'P', position: p(-0.06, 0.0068, 0.035) }),
+    newObject('dht22', { id: 'H', position: p(-0.035, 0.0068, 0.035) }),
+  ];
+  const code = SKETCHES.weather.code.replace('void loop() {', 'void loop() {\n  digits.showNumberDecEx(1230, 0b01000000, true);').replace('LiquidCrystal_I2C lcd(0x27, 16, 2);', 'LiquidCrystal_I2C lcd(0x27, 16, 2);\nTM1637Display digits(2, 3);').replace('#include <Wire.h>', '#include <Wire.h>\n#include <TM1637Display.h>');
+  const electronics = { controller: 'U', connections: { L: { SDA: 18, SCL: 19 }, P: { SDA: 18, SCL: 19 }, H: { DATA: 7 }, T: { CLK: 2, DIO: 3 } }, code, codeMode: 'code' };
+  const row = await P.createProject({ title: 'Displays', content: { version: '1.1', objects, electronics } });
+  location.hash = `#/project/${row.id}`;
+  for (let i = 0; i < 100 && !document.querySelector('.ed canvas'); i++) await sleep(100);
+  await sleep(300);
+  [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip tour')?.click();
+  [...document.querySelectorAll('.modes button')].find((b) => b.textContent.includes(q.get('mode') || 'SIMULATE'))?.click();
+}
 if (q.get('claw')) { // stepper + gripper demo
   const { auth } = await import('../js/data/db.js');
   const { newObject } = await import('../js/editor/catalog.js');

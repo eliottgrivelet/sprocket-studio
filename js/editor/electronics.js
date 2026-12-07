@@ -10,6 +10,27 @@
 
 import { CATALOG, CONTROLLERS } from './catalog.js';
 import { Oled } from './oled.js';
+import { gpsSentences, GPS_HOME, lcdState, tmState } from './libs.js';
+
+// I2C addresses of the library-backed parts (a choice in the Design panel where the real board has a jumper)
+const I2C_ADDR = { vl53l0x: 0x29, tcs34725: 0x29, qmc5883l: 0x0D, bmp280: 0x76, lcd1602: 0x27, pca9685: 0x40 };
+export const i2cAddress = (o) => Number(o.props?.addr ?? I2C_ADDR[o.type] ?? -1);
+// Serial parts: their baud rate, how often they send, and what
+const UART_PARTS = {
+  neo6m: { baud: 9600, period: 1000, emit: (hw, o, at) => { // NMEA once a second
+    const f = hw.measure(o, 'gps') || { x: 0, y: 0, z: 0, speed: 0, course: 0 };
+    const lat = GPS_HOME.lat - f.z / 111320, lng = GPS_HOME.lng + f.x / (111320 * Math.cos((GPS_HOME.lat * Math.PI) / 180));
+    return [...gpsSentences({ lat, lng, alt: 12 + f.y, speed: f.speed, course: f.course }, new Date(hw.clock0 + at))].map((c) => c.charCodeAt(0));
+  } },
+  tf_luna: { baud: 115200, period: 10, emit: (hw, o) => { // 9-byte frame, 100 a second: 0x59 0x59 dist amp temp checksum
+    const d = hw.measure(o, 'range'), ok = d != null && d >= 0.2;
+    const cm = ok ? Math.round(d * 100 + (Math.random() - 0.5) * 2) : 0, amp = ok ? Math.min(30000, Math.round(3000 / Math.max(0.04, d * d))) : 40, temp = (25 + 256) * 8;
+    const f = [0x59, 0x59, cm & 255, cm >> 8, amp & 255, amp >> 8, temp & 255, temp >> 8];
+    return [...f, f.reduce((s, b) => s + b, 0) & 255];
+  } },
+};
+// the motors (or servos) a driver board drives: [prop key, motor id]
+export const drivesOf = (o) => (CATALOG[o.type]?.props || []).filter((p) => p[2] === 'motor' && o.props?.[p[0]]).map((p) => [p[0], o.props[p[0]]]);
 
 export function controllerOf(content) {
   const objs = content.objects;
@@ -23,7 +44,7 @@ export function boardOf(content) {
 }
 
 // Motors a driver board drives (L298N, TB6612, A4988, ESC) get their power from it, not from the controller's pins
-export const drivenMotors = (content) => new Set(content.objects.flatMap((o) => (CATALOG[o.type]?.driver ? [o.props?.motor, o.props?.motorA, o.props?.motorB] : []).filter(Boolean)));
+export const drivenMotors = (content) => new Set(content.objects.flatMap((o) => drivesOf(o).map(([, id]) => id)));
 export const wireables = (content) => { const driven = drivenMotors(content); return content.objects.filter((o) => CATALOG[o.type]?.pins && !driven.has(o.id)); };
 
 export function ensureElectronics(content) {
@@ -50,7 +71,7 @@ export function validate(content) {
   const conns = content.electronics?.connections || {};
   const used = new Map();
   for (const o of comps) {
-    if (CATALOG[o.type].driver && !(o.props?.motor || o.props?.motorA || o.props?.motorB)) issues.push({ level: 'warn', text: `${o.name}: choose the motor it drives (Design panel, "Drives").` });
+    if (CATALOG[o.type].driver && !drivesOf(o).length) issues.push({ level: 'warn', text: `${o.name}: choose the motor it drives (Design panel, "Drives").` });
     const pins = CATALOG[o.type].pins;
     for (const p of pins) {
       const pin = conns[o.id]?.[p.name];
@@ -147,9 +168,66 @@ export class Hardware {
     this.driven = new Map(); // motor id -> { drv, ch: 'A' | 'B' | '' }
     for (const o of content.objects) {
       if (!CATALOG[o.type]?.driver) continue;
-      for (const [key, ch] of [['motor', ''], ['motorA', 'A'], ['motorB', 'B']]) if (o.props?.[key]) this.driven.set(o.props[key], { drv: o, ch });
+      for (const [key, id] of drivesOf(o)) this.driven.set(id, { drv: o, ch: key === 'motor' ? '' : key === 'motorA' ? 'A' : key === 'motorB' ? 'B' : +key.slice(2) }); // PCA9685: ch0..ch15
     }
     this.stepCounts = new Map(); // step/dir driver id -> steps (DIR HIGH counts up)
+    // Library-backed parts: displays, servo boards and serial parts keep their state here
+    this.objects = content.objects;
+    this.lcds = new Map(); // LCD id -> HD44780 state
+    this.tm1637s = new Map(); // TM1637 id -> segments
+    this.pcas = new Map(); // PCA9685 id -> { freq, ch: [{ on, off }], angles }
+    for (const o of content.objects) {
+      if (o.type === 'lcd1602') this.lcds.set(o.id, lcdState());
+      if (o.type === 'tm1637') this.tm1637s.set(o.id, tmState());
+      if (o.type === 'pca9685') this.pcas.set(o.id, { freq: 0, ch: Array.from({ length: 16 }, () => ({ on: 0, off: 4096 })), angles: [] });
+    }
+    this.uarts = new Map();
+    this.clock0 = Date.now(); // the GPS sends today's date and time
+  }
+
+  // ---- library-backed parts (js/editor/libs.js talks to these)
+  // the part of this type on the I2C pins that answers at addr (null: nothing ACKs, begin() fails)
+  i2cPart(type, addr) {
+    for (const o of this.objects) if (o.type === type && this.onBus(o.id) && i2cAddress(o) === Math.trunc(addr)) return o;
+    return null;
+  }
+  // the part of this type whose named pins are wired to exactly these board pins
+  partOnPins(type, pins) {
+    for (const o of this.objects) {
+      if (o.type !== type) continue;
+      const m = this.byComp.get(o.id);
+      if (m && Object.entries(pins).every(([n, p]) => p != null && p >= 0 && m[n] === p)) return o;
+    }
+    return null;
+  }
+  measure(o, what) { return this.sensors.measure?.(o, what) ?? null; }
+  // HX711 raw counts for the load cell it reads: 420 counts a gram on the 1 kg cell, 84 on 5 kg, 21 on 20 kg
+  loadCounts(hx) {
+    const cell = this.objects.find((o) => o.id === hx.props?.cell && o.type === 'load_cell');
+    const kg = parseFloat(cell?.params?.size) || 1, g = cell ? this.measure(cell, 'load') || 0 : 0;
+    return Math.max(-8388608, Math.min(8388607, 84000 + g * (420 / kg)));
+  }
+  // Bytes a serial part has sent to board pin rx by `now` (ms), at its own baud rate.
+  // Listening at the wrong baud rate gives garbage, as it does on a real board.
+  uartPoll(rx, baud, now) {
+    const hit = (this.byPin.get(rx) || []).find((e) => e.pin === 'TX' && UART_PARTS[e.obj.type]);
+    if (!hit) return [];
+    const dev = UART_PARTS[hit.obj.type], o = hit.obj;
+    let st = this.uarts.get(o.id);
+    if (!st) this.uarts.set(o.id, (st = { next: dev.period, msg: null, at: 0, i: 0 }));
+    const out = [];
+    for (let guard = 0; guard < 400; guard++) {
+      if (!st.msg) {
+        if (now < st.next) break;
+        if (now - st.next > 2000) st.next = now - ((now - st.next) % dev.period); // nobody listened for a while: those bytes are gone
+        st.msg = dev.emit(this, o, st.next); st.at = st.next; st.i = 0; st.next += dev.period;
+      }
+      const sent = Math.min(st.msg.length, Math.floor(((now - st.at) * dev.baud) / 10000)); // 10 bits a byte
+      while (st.i < sent) out.push(st.msg[st.i++]);
+      if (st.i < st.msg.length) break;
+      st.msg = null;
+    }
+    return baud === dev.baud ? out : out.map(() => Math.floor(Math.random() * 256));
   }
 
   onBus(id) { const { SDA, SCL } = this.board.i2c || {}; const m = this.byComp.get(id); return m?.SDA === SDA && m?.SCL === SCL; }
@@ -338,7 +416,22 @@ export class Hardware {
     const s = this.level(obj, 'IN1') - this.level(obj, 'IN2');
     return obj.props?.invert ? -s : s;
   }
-  servoAngle(obj) { const p = this.pinOf(obj, 'SIG'); return p == null ? 90 : (this.servoAngles.get(p) ?? 90); }
+  servoAngle(obj) {
+    const dr = this.driven.get(obj.id);
+    if (dr?.drv.type === 'pca9685') return this.pcaAngle(dr.drv.id, dr.ch);
+    const p = this.pinOf(obj, 'SIG'); return p == null ? 90 : (this.servoAngles.get(p) ?? 90);
+  }
+  // A servo on a PCA9685 channel follows pulses of 0.5-2.5 ms; at more than 400 Hz (the chip starts at 1 kHz) there are none it understands
+  pcaAngle(id, ch) {
+    const st = this.pcas.get(id);
+    if (!st) return 90;
+    const c = st.ch[ch];
+    if (c && st.freq >= 24 && st.freq <= 400 && c.off < 4096) {
+      const us = (((c.off - c.on + 4096) % 4096) * 1e6) / st.freq / 4096;
+      if (us >= 400 && us <= 2600) st.angles[ch] = Math.max(0, Math.min(180, ((us - 544) * 180) / (2400 - 544)));
+    }
+    return st.angles[ch] ?? 90;
+  }
   gripperAngle(obj) { const p = this.pinOf(obj, 'SIG'); return p == null ? 0 : (this.servoAngles.get(p) ?? 0); } // unwired = open
   stepperHalfSteps(obj) { if (this.driven.has(obj.id)) return this.stepDirSteps(obj);
     const s = this.steppers?.get(obj.id); return s ? (obj.props?.invert ? -s.pos : s.pos) : 0; }
