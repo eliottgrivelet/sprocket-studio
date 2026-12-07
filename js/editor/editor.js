@@ -54,6 +54,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   let lastThumb = 0;
   let catTab = 'shapes';
   let partQuery = '';
+  let printOpen = false;
   let codeTab = content.electronics.codeMode || 'code';
   let blocksApi = null;
   const history = [JSON.stringify(snapshot())];
@@ -426,7 +427,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     }
     if (!readOnly) {
       const tile = (d) => pressable(h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) },
-        h('span', { class: 'pi' }, icon(d.icon, { size: 30 })), h('span', { class: 'pl' }, d.label)), `Add ${d.label}`);
+        h('span', { class: 'pi' }, icon(d.icon, { size: 36 })), h('span', { class: 'pl' }, d.label)), `Add ${d.label}`);
       const tabs = h('div', { class: 'cat-tabs' }, ...CATEGORIES.filter((c) => c.id !== 'print').map((c) =>
         h('button', { class: c.id === catTab ? 'on' : '', 'aria-pressed': String(c.id === catTab), onclick: () => { catTab = c.id; partQuery = ''; renderPanels(); } }, c.label)));
       const grid = h('div', { class: 'parts parts-main' });
@@ -522,7 +523,13 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       renderPanels();
     } catch (e) { toast(e.message, 'error'); }
   }
+  // 3D printing is a drop-down: closed it's one header row; open it shows printable parts and your files
+  function printToggle(count) {
+    return h('button', { class: 'print-toggle', type: 'button', 'aria-expanded': String(printOpen), onclick: () => { printOpen = !printOpen; renderPanels(); } },
+      icon('print', { size: 20 }), h('span', { class: 'grow' }, '3D printing'), h('span', { class: 'tiny' }, `${count} parts`), h('span', { class: 'chev' }, icon('down')));
+  }
   function renderUploads(printTiles) {
+    if (!printOpen) return h('div', { class: 'sec print-sec' }, printToggle(printTiles.length));
     const fileIn = h('input', { type: 'file', accept: ACCEPT, multiple: true, style: { display: 'none' } });
     fileIn.addEventListener('change', () => { importFiles([...fileIn.files]); fileIn.value = ''; });
     const drop = h('div', { class: 'dropzone', onclick: () => fileIn.click() },
@@ -551,7 +558,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     }).catch(() => { clear(mine); mine.append(h('div', { class: 'tiny' }, 'File storage is unavailable in this browser.')); });
     const tvBtn = h('button', { class: 'btn tv-open', style: { width: '100%', marginBottom: '8px' }, onclick: () => openSearch() }, icon('search'), 'Find parts online');
     // Its own section, not a parts tab: printable parts, then files from you or the web.
-    return h('div', { class: 'sec print-sec' }, h('h4', null, icon('print'), '3D printing'),
+    return h('div', { class: 'sec print-sec open' }, printToggle(printTiles.length),
       h('p', { class: 'tiny', style: { margin: '0 0 8px' } }, 'Parts you print yourself. Each one exports as an STL from the Design panel.'),
       h('div', { class: 'parts' }, ...printTiles),
       h('h5', null, 'Your own files'), tvBtn, drop,
