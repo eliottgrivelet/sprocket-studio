@@ -10,7 +10,7 @@ const log = (ok, name, detail = '') => { results.push({ ok, name, detail }); con
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000, what = 'condition') {
   const t0 = performance.now();
-  for (;;) { const v = fn(); if (v) return v; if (performance.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`); await sleep(50); }
+  for (;;) { const v = await fn(); if (v) return v; if (performance.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`); await sleep(50); }
 }
 // wait up to N animation frames (headless Edge can throttle frames to ~1/s, so time-based waits on the sim are flaky)
 async function untilFrames(fn, frames, what) {
@@ -266,6 +266,15 @@ await step('report a community build, then a moderator hides it', async () => {
   const gone = !(await P.listCommunity()).some((p) => p.title === title);
   const id = db.table('projects').find((p) => p.title === title).id;
   await P.moderateProject(id, 'restore');
+  // starter robots: publishes the 4 examples once, with pictures; a second click adds nothing
+  await click('.panel-sec button', 'Publish the example robots');
+  await until(async () => (await P.listMine()).filter((p) => p.is_public).length >= 4, 20000, 'examples published');
+  await sleep(300);
+  await click('.panel-sec button', 'Publish the example robots');
+  await sleep(1500);
+  const mine = (await P.listMine()).filter((p) => p.is_public);
+  if (mine.length !== 4 || mine.some((p) => !p.thumbnail)) throw new Error(`${mine.length} published, thumbnails ${mine.filter((p) => p.thumbnail).length}`);
+  for (const p of mine) await P.deleteProject(p.id);
   db.setTable('moderators', []); db.commit();
   if (!gone) throw new Error('still in community after hiding');
   return `"${title}" reported, hidden, restored`;
