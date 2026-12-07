@@ -155,7 +155,8 @@ export default function dashboard({ app, tab = 'mine', query }) {
     const mine = u && p.user_id === u.id;
     const view = () => navigate(mine ? `/project/${p.id}` : `/view/${p.id}`);
     const liked = likes.has(p.id);
-    const likeBtn = h('button', { class: `like ${liked ? 'on' : ''}`, title: u ? (liked ? 'Unlike' : 'Like') : 'Log in to like' }, icon(liked ? 'liked' : 'like'), ` ${p.likes_count}`);
+    const likeName = `${u ? (liked ? 'Unlike' : 'Like') : 'Log in to like'} ${p.title}, ${p.likes_count} like${p.likes_count === 1 ? '' : 's'}`;
+    const likeBtn = h('button', { class: `like ${liked ? 'on' : ''}`, title: u ? (liked ? 'Unlike' : 'Like') : 'Log in to like', 'aria-label': likeName, 'aria-pressed': u ? String(liked) : null }, icon(liked ? 'liked' : 'like'), ` ${p.likes_count}`);
     likeBtn.onclick = () => {
       if (!u) { navigate('/login?redirect=/community'); return; }
       likeBtn.disabled = true;

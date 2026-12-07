@@ -57,6 +57,8 @@ await step('community tab lists seeded builds + like', async () => {
   await until(() => $$('.card').length >= 3, 8000, 'cards');
   await click('.like');
   await until(() => $('.like.on'), 3000, 'liked');
+  const lb = $('.like.on');
+  if (lb.getAttribute('aria-pressed') !== 'true' || !/^Unlike /.test(lb.getAttribute('aria-label') || '')) throw new Error(`like button name "${lb.getAttribute('aria-label')}", pressed ${lb.getAttribute('aria-pressed')}`);
   return `${$$('.card').length} cards, like count ${$('.like.on').textContent.trim()}`;
 });
 await step('new robot via dialog opens editor', async () => {

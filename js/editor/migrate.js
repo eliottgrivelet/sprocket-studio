@@ -7,6 +7,15 @@ import { CATALOG } from './catalog.js';
 
 const FALLBACK = 0.04;
 
+// The removed battle parts: their old footprint (m) and fixed weight (kg), so a robot
+// that carried one keeps its shape and still drives the same.
+const REMOVED = {
+  weapon_spinner: { size: (p) => { const d = 2 * (p.r > 0 ? p.r : 0.045); return { x: d, y: 0.025, z: d }; }, mass: 0.08 },
+  weapon_cannon: { size: () => ({ x: 0.03, y: 0.03, z: 0.075 }), mass: 0.05 },
+  weapon_flipper: { size: () => ({ x: 0.07, y: 0.012, z: 0.09 }), mass: 0.12 },
+  weapon_flame: { size: () => ({ x: 0.03, y: 0.03, z: 0.05 }), mass: 0.07 },
+};
+
 function boxSize(p = {}) {
   const n = (v) => (typeof v === 'number' && v > 0 ? v : null);
   if (n(p.x) && n(p.y) && n(p.z)) return { x: p.x, y: p.y, z: p.z };
@@ -35,8 +44,12 @@ export function migrateContent(content) {
     content.objects = content.objects.map((o) => {
       if (!o || CATALOG[o.type]) return o;
       removed.add(o.id);
+      // attach is dropped: a plain box can't turn with a motor shaft, so it rides on the body
       const { attach, props, pins, ...rest } = o;
-      return { ...rest, type: 'box', params: boxSize(o.params) };
+      const old = REMOVED[o.type];
+      const box = { ...rest, type: 'box', params: old ? old.size(o.params || {}) : boxSize(o.params) };
+      if (old && !(o.mass > 0)) box.mass = old.mass;
+      return box;
     });
   }
   if (content.settings?.terrain === 'arena') content.settings.terrain = 'flat';

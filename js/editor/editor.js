@@ -852,7 +852,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     try { await sim.start(); }
     catch (e) { console.error(e); toast(`Simulator failed to start: ${e.message}`, 'error', 6000); return; }
     if (mode !== 'sim') { sim.dispose(); sim = null; rebuildAll(); return; }
-    serialWrite(`${WORLDS[content.settings.world].label}, ${TERRAINS[content.settings.terrain].toLowerCase()}`, 'sys');
+    serialWrite(`${WORLDS[content.settings.world].label}, ${(TERRAINS[content.settings.terrain] || 'Flat floor').toLowerCase()}`, 'sys');
     if (!content.objects.some((o) => CATALOG[o.type]?.controller)) serialWrite('No controller on this robot: physics only.', 'sys');
     else if (!sim.sketch) serialWrite('No code running.', 'sys');
     for (const i of v.issues) if (i.level === 'error') serialWrite(`Warning: ${i.text}`, 'sys');

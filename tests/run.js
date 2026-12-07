@@ -991,9 +991,14 @@ await test('contrast: every text/background token pair passes AA in both themes'
       const r = ratio(t[fg], t[bg]); if (r < 4.5) failures.push(`${name} ${fg}/${bg} ${r.toFixed(2)}`);
     }
     if (t.tape && t.mat && ratio(t.tape, t.mat) < 3) failures.push(`${name} tape/mat ${ratio(t.tape, t.mat).toFixed(2)}`);
+    // keyboard focus ring (WCAG 2.4.11): at least 3:1 against the page
+    for (const bg of ['paper', 'paper-2', 'raised']) {
+      if (!t.focus) { failures.push(`${name} missing --focus`); break; }
+      if (t[bg] && ratio(t.focus, t[bg]) < 3) failures.push(`${name} focus/${bg} ${ratio(t.focus, t[bg]).toFixed(2)}`);
+    }
   }
   eq(failures, []);
-  return '9 text pairs + tape on mat, light and dark';
+  return '9 text pairs, tape on mat and the focus ring, light and dark';
 });
 
 await test('migrate: old weapon parts become boxes', async () => {
@@ -1013,8 +1018,11 @@ await test('migrate: old weapon parts become boxes', async () => {
   const motor = JSON.stringify(content.objects[2]);
   const out = migrateContent(content);
   const [s, c, m] = out.objects;
-  eq([s.type, s.name, s.color, s.position, s.params, 'attach' in s], ['box', 'Blade', '#e2e8f0', P(0, 0.06, 0.045), { x: 0.09, y: 0.09, z: 0.09 }, false]);
-  eq([c.type, c.params], ['box', { x: 0.04, y: 0.04, z: 0.04 }]);
+  eq([s.type, s.name, s.color, s.position, s.params, 'attach' in s], ['box', 'Blade', '#e2e8f0', P(0, 0.06, 0.045), { x: 0.09, y: 0.025, z: 0.09 }, false]);
+  eq(s.mass, 0.08, 'a migrated part keeps its old weight');
+  eq([c.type, c.params, c.mass], ['box', { x: 0.03, y: 0.03, z: 0.075 }, 0.05]);
+  const odd = migrateContent({ objects: [{ id: 'Q', type: 'no_such_part', name: 'Q', position: P(0, 0, 0), rotation: P(0, 0, 0), params: {} }] }).objects[0];
+  eq([odd.type, odd.params, odd.mass ?? null], ['box', { x: 0.04, y: 0.04, z: 0.04 }, null], 'an unknown type falls back to a 4 cm box');
   eq(JSON.stringify(m), motor, 'motor untouched');
   eq(out.settings.terrain, 'flat');
   eq(Object.keys(out.electronics.connections), ['M']);
@@ -1051,7 +1059,7 @@ await test('parts list: empty and shapes-only robots', async () => {
   eq(shapes, { buy: [], make: [{ name: 'Box', dims: '100 × 20 × 50 mm' }] });
   if (!partsListText(shapes).includes('Parts to 3D print or cut')) throw new Error(partsListText(shapes));
   const old = partsList({ objects: [{ id: 'x', type: 'weapon_cannon', name: 'Cannon', position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, params: {} }] });
-  eq(old.make, [{ name: 'Cannon', dims: '40 × 40 × 40 mm' }], 'old weapon parts are listed as boxes');
+  eq(old.make, [{ name: 'Cannon', dims: '30 × 30 × 75 mm' }], 'old weapon parts are listed as boxes their old size');
 });
 
 await test('steps: ticks follow the robot', async () => {
@@ -1084,7 +1092,8 @@ await test('icons: every catalog icon exists', async () => {
 
 await test('ui: no emoji or decorative symbols in UI source', async () => {
   const files = ['pages/landing.js', 'pages/auth.js', 'pages/dashboard.js', 'pages/editor-page.js', 'pages/share.js', 'pages/tutorials.js', 'pages/legal.js', 'pages/account.js', 'pages/moderation.js',
-    'ui/chrome.js', 'ui/dom.js', 'ui/theme.js', 'ui/tour.js', 'ui/report.js', 'editor/editor.js', 'editor/catalog.js', 'editor/blocks.js', 'editor/parts-search.js'];
+    'ui/chrome.js', 'ui/dom.js', 'ui/theme.js', 'ui/tour.js', 'ui/report.js', 'ui/errors.js', 'editor/editor.js', 'editor/catalog.js', 'editor/blocks.js', 'editor/parts-search.js',
+    'editor/code-editor.js', 'editor/electronics.js', 'editor/importer.js', 'editor/parts-list.js', 'editor/steps.js', 'editor/migrate.js', 'editor/sketches.js'];
   const ALLOWED = new Set([...'−≥≤≈×©™…—–·’“”‘']);
   const BAD = /[\p{Extended_Pictographic}⁕-⁞℀-⯿]/gu;
   const found = [];

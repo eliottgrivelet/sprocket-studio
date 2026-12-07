@@ -20,6 +20,7 @@
   --mat-ink: #7fd3b0;
   --link: #8fdcbb;
   --tape: #f2c230;
+  --focus: #f2c230;
   --tape-hover: #f6cf55;
   --tape-ink: #1b1a12;
   --wire: #ff6b55;
@@ -60,6 +61,7 @@
   --mat-ink: #1d5a48;
   --link: #1d5a48;
   --tape: #f2c230;
+  --focus: #18201c;
   --tape-hover: #f6cf55;
   --tape-ink: #1b1a12;
   --wire: #c0392b;
@@ -252,7 +254,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600;
 .prop { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12.5px; color: var(--muted); }
 .xyz { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .xyz input, .prop input, .prop select { width: 100%; padding: 5px 6px; border-radius: var(--radius); background: var(--paper); border: 1px solid var(--line); font-size: 12px; font-family: var(--mono); }
-.xyz input:focus, .prop input:focus { outline: none; border-color: var(--tape); }
+.xyz input:focus, .prop input:focus { outline: none; border-color: var(--focus); }
 .prop input[type=color] { padding: 1px; height: 26px; }
 .prop input[type=checkbox] { width: auto; }
 .olist, .ulist { display: flex; flex-direction: column; gap: 2px; }
@@ -395,8 +397,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600;
 /* ---------- accessibility ---------- */
 h2.h3 { font-size: 1.17em; }
 /* keyboard focus is always visible (mouse clicks don't show it) */
-:focus-visible { outline: 2px solid var(--tape); outline-offset: 2px; }
-.input:focus-visible, .xyz input:focus-visible, .prop input:focus-visible, .wire-row select:focus-visible { outline: 2px solid var(--tape); outline-offset: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.input:focus-visible, .xyz input:focus-visible, .prop input:focus-visible, .wire-row select:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
 .ed-view canvas:focus-visible { outline-offset: -3px; }
 .skip-link { position: absolute; left: 8px; top: -60px; z-index: 300; padding: 8px 12px; border-radius: var(--radius); background: var(--tape); color: var(--tape-ink); font-weight: 700; }
 .skip-link:focus { top: 8px; }
@@ -409,7 +411,7 @@ h2.h3 { font-size: 1.17em; }
 /* ---------- first-run tour ---------- */
 .tour { position: fixed; inset: 0; z-index: 150; pointer-events: none; }
 .tour.centred { background: var(--overlay); }
-.tour-spot { position: fixed; border-radius: var(--radius); box-shadow: 0 0 0 9999px var(--overlay); outline: 2px solid var(--tape); transition: all .2s ease; }
+.tour-spot { position: fixed; border-radius: var(--radius); box-shadow: 0 0 0 9999px var(--overlay); outline: 2px solid var(--focus); transition: all .2s ease; }
 .tour-card { position: fixed; pointer-events: auto; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: 0 16px 40px var(--shadow); display: flex; flex-direction: column; gap: 8px; }
 .tour-card h2 { margin: 0; font-size: 17px; }
 .tour-card p { margin: 0; color: var(--muted); line-height: 1.5; }
