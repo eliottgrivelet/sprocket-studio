@@ -1345,6 +1345,29 @@ await test('account button: first name and initial from any name', async () => {
     if (s !== 1 || Math.abs(f - 512) > 2 || Math.abs(l - 256) > 2) throw new Error(`read ${v}`);
     return v;
   });
+  await test('library sims: FSR reads the weight of what presses on it', async () => {
+    const out = [];
+    for (const kg of [0, 0.5]) {
+      const objs = [newObject('plate', { id: 'T', position: V(0, 0.003, 0), params: { x: 0.06, y: 0.006, z: 0.06 }, fixed: true }),
+        newObject('fsr', { id: 'F', position: V(0, 0.0063, 0), fixed: true })];
+      if (kg) objs.push(newObject('box', { id: 'B', position: V(0, 0.03, 0), params: { x: 0.012, y: 0.012, z: 0.012 }, mass: kg })); // dropped on: touching parts would be glued together
+      const r = await runSim(rig(objs, { F: { SIG: 14 } }, 'Serial.println(analogRead(A0));'), 1);
+      out.push(+lastLine(r.serial)); r.done();
+    }
+    if (out[0] !== 0 || out[1] < 300 || out[1] > 1000) throw new Error(`empty ${out[0]}, 0.5 kg ${out[1]}`);
+    return `empty 0, 0.5 kg ${out[1]}`;
+  });
+  await test('library sims: light sensor reads darker in the shade', async () => {
+    const out = [];
+    for (const shade of [false, true]) {
+      const objs = [newObject('ldr', { id: 'L', position: V(0, 0.01, 0), fixed: true })];
+      if (shade) objs.push(newObject('plate', { id: 'S', position: V(0, 0.08, 0), params: { x: 0.1, y: 0.004, z: 0.1 }, fixed: true }));
+      const r = await runSim(rig(objs, { L: { SIG: 14 } }, 'Serial.println(analogRead(A0));'), 0.3);
+      out.push(+lastLine(r.serial)); r.done();
+    }
+    if (!(out[0] > 500 && out[1] < out[0] / 3)) throw new Error(`open ${out[0]}, shaded ${out[1]}`);
+    return `open ${out[0]}, shaded ${out[1]}`;
+  });
   await test('library sims: joystick analogRead follows the Test stick', async () => {
     const r = await runSim(rig([newObject('joystick', { id: 'J', position: V(0, 0.01, 0) })], { J: { VRX: 14, VRY: 15, SW: 4 } },
       'Serial.print(analogRead(A0)); Serial.print(" "); Serial.print(analogRead(A1)); Serial.print(" "); Serial.println(digitalRead(4));'), 0.3,

@@ -371,6 +371,7 @@ export class Simulation {
     if (d.friction === 0) desc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
     const col = this.world.createCollider(desc, body);
     this.colliderPart.set(col.handle, o.id);
+    (this.partCollider ||= new Map()).set(o.id, col);
     this.bodyOf.set(o.id, body);
     this.parts.set(o.id, { obj: o, group: gr, body, offPos: wp.clone().sub(bodyPos), offQuat: wq.clone() });
   }
@@ -441,6 +442,17 @@ export class Simulation {
     return { dist: toi, point: origin.addScaledVector(dir, toi), collider: hit.collider };
   }
 
+  // Total contact force (N) on a part from other bodies (parts glued into the same body don't count)
+  contactForce(o) {
+    const col = this.partCollider?.get(o.id);
+    if (!col) return 0;
+    let impulse = 0;
+    this.world.contactPairsWith(col, (other) => {
+      this.world.contactPair(col, other, (m) => { for (let i = 0; i < m.numContacts(); i++) impulse += m.contactImpulse(i); });
+    });
+    return impulse / this.world.timestep;
+  }
+
   // Library parts with sim.in: 0..1 (digital pins read HIGH at 0.5 and above)
   simInput(o, pin) {
     const sim = CATALOG[o.type]?.sim || {};
@@ -474,7 +486,18 @@ export class Simulation {
         return up.y < Math.SQRT1_2 ? 1 : 0;
       }
       case 'toggle': return this.toggles.get(o.id) ? 1 : 0;
-      case 'slider': return (this.potValues.get(o.id) ?? o.props?.start ?? sim.start ?? 50) / 100;
+      case 'slider': {
+        const set = (this.potValues.get(o.id) ?? o.props?.start ?? sim.start ?? 50) / 100;
+        if (sim.from === 'force') { // FSR: about 0.2 N to 20 N, roughly logarithmic, or a press from the Test panel
+          const f = this.contactForce(o);
+          return Math.max(set, f > 0.2 ? Math.min(1, Math.log10(f / 0.2) / 2) : 0);
+        }
+        if (sim.from === 'light') { // room light from the Test panel, dimmed by anything overhead
+          const shaded = [[0, 0], [0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02]].filter(([x, z]) => this.rayFromPart(o, new THREE.Vector3(x, 0.004, z), new THREE.Vector3(0, 1, 0), 0.5)).length; // from just above the board, which may sit a hair into the floor
+          return set * (1 - 0.16 * shaded);
+        }
+        return set;
+      }
       case 'joystick': {
         if (pin === 'SW') return held ? 0 : 1;
         const s = this.sticks.get(o.id) || { x: 0, y: 0 };
