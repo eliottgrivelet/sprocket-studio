@@ -1,0 +1,42 @@
+// Parts for particular kinds of robot: rovers, drones, boats, ROVs, soft robots, conveyors,
+// test stands and docks.
+import { part } from './common.js';
+
+const P = part('vehicles');
+
+export default [
+  P('camera_mast', 'Camera mast', 'profile', { shape: 'square_tube', w: 20, t: 1.5, length: 250 }, [['Height', '250 mm'], ['Top', '1/4" camera thread']], { opts: { length: [150, 250, 400].map((n) => [n, `${n} mm`]) }, material: 'aluminium', tags: 'mast,sensor mast,pan tilt' }),
+  P('sensor_bumper', 'Sensor bumper', 'cover', { r: 60, length: 150, t: 3 }, [['Width', '150 mm'], ['Switches', '2 behind it']], { material: 'tpu', printed: true, tags: 'bumper,collision sensor,front bumper' }),
+  P('access_hatch', 'Battery access hatch', 'panel', { x: 80, z: 60, t: 2 }, [['Opening', '80 × 60 mm'], ['Closes', 'with a quarter-turn latch']], { material: 'abs', tags: 'battery door,hatch,lid' }),
+  P('docking_contacts', 'Docking / charging contacts', 'block', { x: 30, y: 6, z: 12 }, [['Contacts', '2 sprung brass pads'], ['Current', '5 A']], { material: 'brass', tags: 'charging contacts,dock,pogo pins' }),
+  P('payload_bracket', 'Payload bracket', 'corner', { a: 40, b: 40, w: 30, t: 3 }, [['Holes', 'M3 grid']], { material: 'aluminium', tags: 'accessory mount,payload mount' }),
+  P('joint_harness', 'Joint wiring harness', 'hose', { d: 6, length: 200 }, [['Wires', '6 × 26 AWG silicone'], ['Use', 'bends through a joint']], { material: 'silicone', color: '#18181b', tags: 'cable routing,harness,flex cable' }),
+  P('drone_arm', 'Drone frame arm', 'profile', { shape: 'flat', w: 20, t: 4, length: 150 }, [['Length', '150 mm'], ['Motor holes', '16 × 19 mm']], { opts: { length: [100, 150, 200, 250].map((n) => [n, `${n} mm`]) }, material: 'carbon', tags: 'quadcopter arm,frame arm,carbon arm' }),
+  P('propeller', 'Propeller', 'propeller', {}, (p) => [['Diameter', `${p.d} mm`], ['Blades', `${p.blades}`], ['Use', p.water ? 'water' : 'air']], { opts: { size: [['5', '5 inch, 3 blades (drone)', { d: 127, blades: 3 }], ['10', '10 inch, 2 blades', { d: 254, blades: 2 }], ['boat', '35 mm boat, 3 blades', { d: 35, blades: 3, water: true, hub: 5 }]] }, material: 'nylon', color: '#18181b', tags: 'prop,drone propeller,boat propeller' }),
+  P('prop_adapter', 'Prop adapter', 'collar', { kind: 'clamp', d: 3, w: 12 }, [['Shaft', '3.17 mm'], ['Thread', 'M5']], { material: 'aluminium', tags: 'prop saver,collet adapter' }),
+  P('landing_gear', 'Landing gear', 'ubracket', { w: 120, h: 60, t: 4, d: 15 }, [['Height', '60 mm']], { material: 'carbon', tags: 'skids,landing legs' }),
+  P('battery_strap', 'Battery strap', 'strip', { length: 200, w: 20, h: 1.5, soft: true }, [['Length', '200 mm'], ['Closes', 'with hook-and-loop']], { material: 'rubber', tags: 'velcro strap,battery strap' }),
+  P('thruster', 'Underwater thruster', 'thruster', {}, [['Thrust', '1–3 kgf'], ['Voltage', '12–16 V'], ['Needs', 'a brushless ESC']], { material: 'abs', color: '#1e293b', tags: 'rov thruster,underwater motor,boat thruster' }),
+  P('tether', 'Tether', 'spool', { d: 120, w: 60 }, [['Length', '30 m'], ['Carries', 'power and network, neutrally buoyant']], { color: '#facc15', material: 'hdpe', tags: 'rov tether,umbilical,tether cable' }),
+  P('pressure_housing', 'Pressure-rated housing', 'tank', { d: 75, length: 250, clear: true }, [['Rated', '100 m depth'], ['End caps', 'with cable penetrators']], { material: 'acrylic', color: '#bae6fd', tags: 'watertight enclosure,rov tube,underwater housing' }),
+  P('buoyancy_foam', 'Buoyancy foam', 'block', { x: 150, y: 40, z: 80 }, [['Lift', 'about 0.4 kg'], ['Rated', '100 m depth']], { material: 'foam', color: '#facc15', tags: 'syntactic foam,float' }),
+  P('ballast_weight', 'Ballast weight', 'block', { x: 30, y: 15, z: 30 }, [['Mass', 'about 100 g'], ['Finish', 'coated']], { material: 'steel', tags: 'lead weight,trim weight' }),
+  P('camera_housing', 'Underwater camera housing', 'tank', { d: 50, length: 90, clear: true }, [['Window', 'acrylic dome'], ['Rated', '50 m']], { material: 'acrylic', color: '#bae6fd', tags: 'dome,camera tube' }),
+  P('hull', 'Boat hull', 'hull', {}, (p) => [['Length', `${p.length} mm`], ['Beam', `${p.w} mm`]], { opts: { size: [['s', '400 × 140 mm', { length: 400, w: 140, h: 70 }], ['m', '600 × 180 mm', { length: 600, w: 180, h: 90 }], ['l', '900 × 250 mm', { length: 900, w: 250, h: 120 }]] }, material: 'fibreglass', color: '#f8fafc', tags: 'boat,surface vessel,catamaran' }),
+  P('rudder', 'Rudder', 'sheet', { x: 0.05, z: 0.07, t: 0.002 }, [['Blade', '50 × 70 mm']], { material: 'aluminium', tags: 'boat rudder,steering' }),
+  P('prop_shaft', 'Propeller shaft', 'shaft', { d: 4, length: 250 }, [['Diameter', '4 mm'], ['Tube', 'brass stern tube']], { material: 'stainless', tags: 'stern tube,drive shaft' }),
+  P('stern_seal', 'Stern (shaft) seal', 'seal', { kind: 'lip', d: 12, t: 2 }, [['Shaft', '4 mm']], { material: 'rubber', tags: 'shaft seal,stuffing box' }),
+  P('bilge_pump', 'Bilge pump', 'pump', { size: 40 }, [['Voltage', '12 V'], ['Flow', '6 l/min']], { material: 'abs', color: '#f8fafc', tags: 'water pump' }),
+  P('deck_hatch', 'Deck hatch', 'seal', { kind: 'gland', d: 60, t: 4 }, [['Opening', '60 mm'], ['Seal', 'screw-on with O-ring']], { material: 'abs', color: '#f8fafc', tags: 'inspection port,hatch' }),
+  P('antenna_mount', 'GNSS antenna mount', 'can', { d: 40, length: 8 }, [['Thread', '5/8" or 1/4"'], ['Ground plane', '40 mm']], { material: 'aluminium', tags: 'gps mount,antenna bracket' }),
+  P('casting_mold', 'Casting mold', 'tray', { x: 80, z: 40, h: 25 }, [['Cavity', '80 × 40 × 20 mm']], { material: 'pla', printed: true, tags: 'mould,soft robot mold' }),
+  P('reinforcement_mesh', 'Reinforcement mesh', 'sheet', { x: 0.1, z: 0.1, t: 0.0005 }, [['Weave', 'fibreglass, 1 mm']], { material: 'fibreglass', tags: 'fabric,strain limiting layer' }),
+  P('conveyor_roller', 'Conveyor roller', 'pulley', { kind: 'v', d: 25, w: 100, bore: 6, idler: true }, [['Diameter', '25 mm'], ['Width', '100 mm']], { material: 'aluminium', tags: 'roller,idler roller' }),
+  P('tension_screw', 'Tensioning screw', 'threaded_rod', { size: 'M5', length: 60 }, [['Thread', 'M5'], ['Adjust', '30 mm']], { tags: 'tensioner,take-up screw' }),
+  P('guide_rail', 'Conveyor guide rail', 'profile', { shape: 'angle', w: 20, t: 2, length: 400 }, [['Length', '400 mm']], { material: 'aluminium', tags: 'side guide,fence' }),
+  P('diverter', 'Diverter flap', 'panel', { x: 80, z: 40, t: 2 }, [['Size', '80 × 40 mm'], ['Moves', 'with a servo']], { material: 'acrylic', tags: 'sorter gate,flipper' }),
+  P('chute', 'Chute', 'tray', { x: 150, z: 60, h: 25 }, [['Size', '150 × 60 mm']], { material: 'aluminium', tags: 'ramp,slide' }),
+  P('baseplate', 'Rigid baseplate', 'sheet', { x: 0.3, z: 0.3, t: 0.01 }, [['Size', '300 × 300 × 10 mm'], ['Holes', 'M6 grid at 25 mm']], { material: 'aluminium_tooling', tags: 'breadboard,optical table,base plate' }),
+  P('specimen_grip', 'Specimen grip', 'gripper', { size: 50 }, [['Jaw', '20 mm wide'], ['Tightens', 'with screws']], { material: 'steel', tags: 'test grip,tensile grip' }),
+  P('docking_marker', 'Docking marker', 'sheet', { x: 0.1, z: 0.1, t: 0.001 }, [['Pattern', 'AprilTag / ArUco, 100 mm']], { material: 'plywood', color: '#f8fafc', tags: 'fiducial,apriltag,aruco,marker' }),
+];

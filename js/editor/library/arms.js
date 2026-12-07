@@ -1,0 +1,45 @@
+// Robot arms, grippers, end effectors, tool changers and their sensors.
+import { part } from './common.js';
+
+const P = part('arms');
+const tool = (id, label, kind, specs, tags, x = {}) => P(id, label, 'tool', { kind }, specs, { material: 'aluminium', tags, ...x });
+
+export default [
+  P('rotating_base', 'Rotating arm base', 'can', { d: 100, length: 40, shaft: 20, shaftL: 10 }, [['Diameter', '100 mm'], ['Bearing', 'turntable inside']], { material: 'aluminium', tags: 'arm base,turntable,waist joint' }),
+  P('arm_link', 'Arm link', 'link', { w: 30, t: 4, double: true }, (p) => [['Length', `${p.length} mm`], ['Joints', 'one at each end']], { opts: { length: [80, 120, 160, 200, 250].map((n) => [n, `${n} mm`]) }, material: 'aluminium', tags: 'shoulder link,elbow link,upper arm,forearm' }),
+  P('wrist_assembly', 'Wrist assembly', 'ubracket', { w: 30, h: 35, t: 3, d: 30 }, [['Axes', 'pitch and roll'], ['Fits', 'two micro servos']], { material: 'aluminium', tags: 'wrist,2-axis wrist' }),
+  P('absolute_encoder', 'Absolute encoder', 'can', { d: 30, length: 20, hollow: true, wires: '#18181b' }, [['Resolution', '14-bit'], ['Interface', 'SPI or I2C']], { color: '#1e293b', material: 'aluminium', tags: 'as5600,magnetic encoder,joint encoder' }),
+  P('parallel_gripper', 'Parallel gripper', 'gripper', {}, [['Stroke', '0–40 mm'], ['Grip force', '10 N']], { material: 'aluminium', tags: 'claw,gripper,jaws,pincer' }),
+  P('angular_gripper', 'Angular gripper', 'gripper', { kind: 'angular' }, [['Opening', '30°']], { material: 'aluminium', tags: 'claw,pincer' }),
+  P('three_finger_gripper', 'Three-finger gripper', 'gripper', { kind: 'three' }, [['Fingers', '3, closing to the centre']], { material: 'aluminium', tags: 'hand,3 jaw' }),
+  P('compliant_finger', 'Compliant (fin-ray) finger', 'finger', { fin: true }, [['Length', '60 mm']], { material: 'tpu', printed: true, tags: 'fin ray,soft finger,flexible finger' }),
+  P('soft_finger', 'Soft finger', 'finger', {}, [['Length', '60 mm'], ['Drives', 'by air pressure']], { material: 'silicone', tags: 'pneumatic finger,soft actuator' }),
+  P('fingertip_pad', 'Fingertip pad', 'strip', { length: 20, w: 15, h: 3, soft: true }, [['Size', '20 × 15 mm']], { material: 'silicone', tags: 'grip pad,jaw pad' }),
+  P('finger_insert', 'Finger insert', 'block', { x: 30, y: 8, z: 15 }, [['Fits', 'parallel gripper jaws']], { material: 'pla', printed: true, tags: 'custom jaw,soft jaw' }),
+  P('gripper_linkage', 'Gripper linkage', 'link', { length: 30, w: 8, t: 2 }, [['Length', '30 mm']], { material: 'aluminium', tags: 'claw link' }),
+  P('suction_cup', 'Suction cup', 'cup', {}, (p) => [['Diameter', `${p.d} mm`], ['Type', p.kind === 'bellows' ? 'bellows (1.5 folds)' : 'flat']], { opts: { kind: [['flat', 'Flat'], ['bellows', 'Bellows']], size: [10, 20, 30, 40].map((d) => [d, `${d} mm`, { d }]) }, material: 'silicone', color: '#1f2937', tags: 'vacuum cup,sucker,vacuum gripper' }),
+  P('vacuum_pump', 'Vacuum pump', 'pump', { size: 30 }, [['Voltage', '12 V'], ['Vacuum', '-60 kPa']], { material: 'abs', color: '#18181b', tags: 'mini vacuum pump,air pump' }),
+  P('venturi_ejector', 'Venturi ejector', 'fitting', { kind: 'tee', d: 6 }, [['Supply', 'compressed air'], ['Vacuum', '-85 kPa']], { material: 'aluminium', tags: 'vacuum generator,ejector' }),
+  P('vacuum_reservoir', 'Vacuum reservoir', 'tank', { d: 40, length: 80 }, [['Volume', '100 ml']], { material: 'aluminium', tags: 'vacuum tank,accumulator' }),
+  P('vacuum_sensor', 'Vacuum sensor', 'module', { x: 18, z: 18, chip: [10, 8, 10], pins: 3 }, [['Range', '-100–0 kPa'], ['Output', 'analog']], { material: 'fibreglass', color: '#f8fafc', tags: 'pressure sensor,vacuum switch' }),
+  P('vacuum_filter', 'Vacuum filter', 'fitting', { kind: 'strainer', d: 6 }, [['Fits', '6 mm tube']], { material: 'abs', tags: 'inline filter' }),
+  P('blowoff_valve', 'Blow-off valve', 'valve', { size: 15 }, [['Voltage', '12 V'], ['Use', 'drops a part off a suction cup']], { tags: 'release valve,vacuum release' }),
+  tool('hook_tool', 'Hook', 'hook', [['Reach', '40 mm']], 'hook,grab'),
+  tool('scoop', 'Scoop', 'scoop', [['Size', '40 × 40 mm']], 'bucket,shovel,ball scoop'),
+  tool('roller_intake', 'Roller intake', 'rollers', [['Width', '56 mm'], ['Rollers', '2 rubber']], 'intake,ball intake,frc intake', { material: 'aluminium' }),
+  P('belt_intake', 'Belt intake', 'belt', { a: 120, r: 12, t: 2, w: 40 }, [['Width', '40 mm'], ['Length', '200 mm']], { material: 'rubber', tags: 'conveyor intake,ramp' }),
+  P('magnetic_pickup', 'Magnetic pickup head', 'magnet', { d: 25, h: 8 }, [['Lifts', 'steel parts up to 2 kg']], { material: 'steel', tags: 'electromagnet,magnet gripper' }),
+  P('soft_gripper', 'Soft-robotic gripper', 'gripper', { kind: 'three', soft: true }, [['Fingers', '3 silicone'], ['Drives', 'by air pressure']], { material: 'silicone', tags: 'soft gripper,pneumatic gripper' }),
+  tool('brush_tool', 'Brush', 'brush', [['Width', '40 mm']], 'sweeper,cleaning brush', { material: 'plywood' }),
+  tool('probe_tool', 'Probe', 'probe', [['Tip', '3 mm']], 'touch probe,stylus,pointer'),
+  P('usb_camera', 'Camera module', 'module', { x: 32, z: 32, chip: [16, 12, 16], board: '#18181b' }, [['Resolution', '1080p'], ['Interface', 'USB or CSI ribbon']], { material: 'fibreglass', color: '#0f172a', tags: 'camera,webcam,pi camera,vision,esp32-cam' }),
+  tool('dispenser_nozzle', 'Dispenser nozzle', 'nozzle', [['Tip', '0.8 mm']], 'glue dispenser,syringe,nozzle', { material: 'stainless' }),
+  P('wrist_flange', 'Tool flange', 'can', { d: 50, length: 8 }, [['Pattern', 'ISO 9409-1-50-4-M6']], { material: 'aluminium', tags: 'wrist flange,tool mount,end effector mount' }),
+  P('adapter_plate', 'Adapter plate', 'sheet', { x: 0.06, z: 0.06, t: 0.005 }, [['Size', '60 × 60 × 5 mm']], { material: 'aluminium', tags: 'mounting plate,adapter' }),
+  tool('quick_change', 'Quick-change tool mount', 'qc', [['Locks', 'quarter-turn'], ['Carries', 'air and 6 wires']], 'tool changer,quick change'),
+  tool('locating_cone', 'Locating cone', 'cone', [['Diameter', '20 mm']], 'alignment cone,docking cone,guide cone'),
+  P('passthrough_connector', 'Pass-through connector', 'can', { d: 16, length: 15, wires: '#eab308' }, [['Pins', '8'], ['Use', 'power and signal through a tool changer']], { material: 'brass', tags: 'tool changer contacts,pogo connector' }),
+  P('force_torque_sensor', 'Force/torque sensor', 'can', { d: 50, length: 20, wires: '#18181b' }, [['Axes', '6 (Fx Fy Fz Tx Ty Tz)'], ['Range', '±100 N']], { material: 'aluminium', tags: 'f/t sensor,6-axis,wrist sensor' }),
+  P('tactile_array', 'Tactile sensor array', 'sheet', { x: 0.03, z: 0.03, t: 0.002 }, [['Taxels', '4 × 4']], { material: 'silicone', tags: 'touch skin,pressure array' }),
+  P('jaw_position_sensor', 'Jaw position sensor', 'actuator', { d: 8, length: 40, stroke: 20, plastic: true }, [['Travel', '20 mm']], { material: 'abs', color: '#1e293b', tags: 'gripper sensor,slide pot' }),
+];
