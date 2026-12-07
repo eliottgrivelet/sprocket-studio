@@ -415,4 +415,36 @@ void loop() {
   if (millis() - lastCmd > 300) drive(0, 0); // stop when the button is released
 }
 ` },
+  inputs: { label: 'Switches, joystick and RGB LED', code: `// Joystick VRX -> A0, VRY -> A1, SW -> 7. RGB LED R -> 9, G -> 10, B -> 11.
+// Limit switch -> 4, relay IN -> 5.
+// In Test: drag the joystick pad to mix a colour, press the stick (click it) for white,
+// and touch the limit switch's lever with a part to click the relay on.
+const int STICK_X = A0, STICK_Y = A1, STICK_SW = 7;
+const int RED = 9, GREEN = 10, BLUE = 11;
+const int LIMIT = 4, RELAY = 5;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(STICK_SW, INPUT_PULLUP); // the switches connect the pin to GND when pressed
+  pinMode(LIMIT, INPUT_PULLUP);
+  pinMode(RELAY, OUTPUT);
+}
+
+void loop() {
+  int x = analogRead(STICK_X);           // 0 left .. 1023 right
+  int y = analogRead(STICK_Y);           // 0 down .. 1023 up
+  if (digitalRead(STICK_SW) == LOW) {    // stick pushed in: white
+    analogWrite(RED, 255); analogWrite(GREEN, 255); analogWrite(BLUE, 255);
+  } else {
+    analogWrite(RED, map(x, 0, 1023, 0, 255));
+    analogWrite(GREEN, map(y, 0, 1023, 0, 255));
+    analogWrite(BLUE, 255 - map(x, 0, 1023, 0, 255));
+  }
+  bool pressed = digitalRead(LIMIT) == LOW;
+  digitalWrite(RELAY, pressed ? HIGH : LOW);
+  Serial.print("x "); Serial.print(x); Serial.print("  y "); Serial.print(y);
+  Serial.println(pressed ? "  limit: pressed" : "");
+  delay(100);
+}
+` },
 };

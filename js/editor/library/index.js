@@ -109,6 +109,7 @@ function toDef(e) {
     specs: (p) => [...(e.specs ? e.specs(p) : []), ...(e.materials || e.material ? [['Material', MATERIALS[matId(p)]?.label]] : [])].filter((r) => r[1] != null && r[1] !== ''),
     detail: e.detail || ((p) => Object.keys(e.opts || {}).map((k) => label(k, p[k])).filter(Boolean).join(', ')),
     needs: e.needs, supplies: e.supplies || [],
+    ...(e.pins ? { pins: e.pins, sim: e.sim || {}, props: e.props } : {}),
   };
 }
 

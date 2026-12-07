@@ -250,6 +250,10 @@ await step('electronics: add Arduino + LED, auto-wire validates', async () => {
   await click('.cat-tabs button', 'Electronics');
   await click('.part', 'Arduino Uno');
   await click('.part', 'LED');
+  const box = $('.part-search'); // a library input part too: flipped in Test below
+  box.value = 'Toggle switch'; box.dispatchEvent(new Event('input', { bubbles: true })); await sleep(100);
+  await click('.parts-main .part', 'Toggle switch');
+  box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); await sleep(100);
   await click('.modes button', 'Wire');
   await until(() => byText('button', 'Auto-wire'));
   await click('button', 'Auto-wire');
@@ -279,6 +283,12 @@ await step('simulate: serial output + pins', async () => {
   await click('.modes button', 'Test', { wait: 300 });
   await untilFrames(() => $('.serial')?.textContent.includes('hello'), 900, 'serial hello').catch(async (e) => { throw new Error(`${e.message}; serial=${JSON.stringify($('.serial')?.textContent)} mode=${$('.modes .on, .modes button.active')?.textContent} toast=${$('.toast')?.textContent} vis=${document.visibilityState} rafPerSec=${await new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })} pins=${$$('.pins tr').length}`); });
   await until(() => $$('.pins tr').length >= 1, 3000, 'pin table');
+  // a library input: its Live pins row follows the Test-panel switch
+  const row = () => $$('.pins tr').find((r) => r.textContent.includes('Toggle switch.SIG'));
+  await untilFrames(() => row()?.textContent.includes('LOW'), 300, 'toggle row LOW');
+  const cb = await until(() => byText('.ed-left label', 'Toggle switch on')?.querySelector('input'), 3000, 'Switches checkbox');
+  cb.checked = true; cb.dispatchEvent(new Event('change'));
+  await untilFrames(() => row()?.textContent.includes('HIGH'), 300, 'toggle row HIGH');
   return $('.serial').textContent.slice(0, 80).replace(/\n/g, ' ⏎ ');
 });
 await step('terrain + world switch restarts sim', async () => {
