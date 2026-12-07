@@ -575,12 +575,19 @@ export class Sketch {
   }
 
   // ---------- expressions
+  // Does this expression have type char (so print() shows it as a character)?
+  isChar(e, scope) {
+    if (e.k === 'Num') return !!e.isChar;
+    if (e.k === 'Cast') return e.type === 'char';
+    if (e.k === 'Id' || (e.k === 'Index' && e.obj.k === 'Id')) { const r = scope.lookup(e.k === 'Id' ? e.name : e.obj.name); return r?.type === 'char' && (e.k === 'Index' || typeof r.value === 'number'); }
+    return false;
+  }
   isInt(e, scope) {
     switch (e.k) {
       case 'Num': return !e.isFloat;
       case 'Member': return !['x', 'y', 'z', 'temperature'].includes(e.prop); // sensor readings are floats; IR codes etc. are ints
       case 'Str': return false;
-      case 'Id': { if (e.name in this.consts) return !FLOAT_CONSTS.has(e.name); const r = scope.lookup(e.name); return r ? isIntType(r.type) : true; }
+      case 'Id': { const r = scope.lookup(e.name); if (r) return isIntType(r.type); return e.name in this.consts ? !FLOAT_CONSTS.has(e.name) : true; } // a variable hides a constant of the same name
       case 'Index': { const r = e.obj.k === 'Id' && scope.lookup(e.obj.name); return r ? isIntType(r.type) : true; }
       case 'Bin': return ['==', '!=', '<', '>', '<=', '>=', '&', '|', '^', '<<', '>>', '%'].includes(e.op) || (this.isInt(e.l, scope) && this.isInt(e.r, scope));
       case 'Log': return true;
@@ -885,6 +892,7 @@ export class Sketch {
             const v = a[0];
             if (typeof v === 'string') text = v;
             else if (prop === 'write') text = String.fromCharCode(v);
+            else if (a.length === 1 && this.isChar(e.args[0], scope)) text = String.fromCharCode(v);
             else if (a.length > 1 && this.isInt(e.args[0], scope)) text = Math.trunc(v).toString(a[1]).toUpperCase();
             else text = formatNum(v, !this.isInt(e.args[0], scope), a[1] ?? 2);
           }

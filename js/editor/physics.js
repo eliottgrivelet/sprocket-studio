@@ -64,13 +64,14 @@ function localGeometry(group) {
 const RANGE_MAX = { vl53l0x: 2.5, tf_luna: 8, sharp_ir: 1.5 };
 
 export class Simulation {
-  constructor({ content, view, world = 'earth', terrain = 'flat', onSerial, onError }) {
+  constructor({ content, view, world = 'earth', terrain = 'flat', onSerial, onError, onNote }) {
     this.content = content;
     this.view = view;
     this.worldName = world;
     this.terrainName = terrain;
     this.onSerial = onSerial || (() => {});
     this.onError = onError || (() => {});
+    this.notes = []; this.onNote = onNote || (() => {}); // one-time hints (e.g. code using other pins than the wiring)
     this.time = 0;
     this.acc = 0;
     this.parts = new Map(); // id -> {obj, group, body, offPos, offQuat}
@@ -450,7 +451,7 @@ export class Simulation {
       simInput: (o, pin) => this.simInput(o, pin),
       measure: (o, what) => this.measure(o, what),
     };
-    this.hw = new Hardware(this.content, sensors, { serial: (t) => this.onSerial(t), millis: () => this.time * 1000 });
+    this.hw = new Hardware(this.content, sensors, { serial: (t) => this.onSerial(t), millis: () => this.time * 1000, note: (t) => { this.notes.push(t); this.onNote(t); } });
     this.sketch = null;
     if (el?.code?.trim() && this.content.objects.some((o) => CATALOG[o.type]?.controller)) {
       try {
@@ -774,9 +775,9 @@ export class Simulation {
       else if (b.kind === 'bldc') { // brushless + ESC: spins with the throttle; a propeller on it pushes along the shaft
         const th = hw.escThrottle(b.motorObj);
         b.joint.configureMotorVelocity(th * b.maxSpeed, b.damping * 4);
-        if (th > 0 && b.thrust && CATALOG[b.partObj.type]?.thrust) {
+        if (th !== 0 && b.thrust && CATALOG[b.partObj.type]?.thrust) { // a reversible ESC pushes backwards below 1500 µs
           const r = b.bodyM.rotation(), q = new THREE.Quaternion(r.x, r.y, r.z, r.w), t = b.bodyM.translation();
-          const dir = b.axisLocal.clone().applyQuaternion(q).multiplyScalar(b.thrust * th * th * dt);
+          const dir = b.axisLocal.clone().applyQuaternion(q).multiplyScalar(b.thrust * th * Math.abs(th) * dt);
           const at = b.anchorM.clone().applyQuaternion(q).add(new THREE.Vector3(t.x, t.y, t.z));
           b.bodyM.applyImpulseAtPoint({ x: dir.x, y: dir.y, z: dir.z }, { x: at.x, y: at.y, z: at.z }, true);
         }

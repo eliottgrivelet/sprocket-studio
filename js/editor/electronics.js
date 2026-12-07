@@ -71,10 +71,11 @@ export function validate(content) {
   const conns = content.electronics?.connections || {};
   const used = new Map();
   for (const o of comps) {
-    if (CATALOG[o.type].driver && !drivesOf(o).length) issues.push({ level: 'warn', text: `${o.name}: choose the motor it drives (Design panel, "Drives").` });
+    if (CATALOG[o.type].driver && !drivesOf(o).length) issues.push({ level: 'warn', text: CATALOG[o.type].driver === 'pca9685' ? `${o.name}: choose the servos it drives (Design panel, "Channel" choices).` : `${o.name}: choose the motor it drives (Design panel, "Drives").` });
     const pins = CATALOG[o.type].pins;
     for (const p of pins) {
       const pin = conns[o.id]?.[p.name];
+      if (pin == null && (p.optional || (p.motor && !o.props?.[p.motor]))) continue; // an enable pin with its jumper on, or a channel with no motor
       if (pin == null) { issues.push({ level: 'error', text: `${o.name}: ${p.name} isn't connected.` }); continue; }
       const bp = board.pins.find((x) => x.id === pin);
       if (!bp) { issues.push({ level: 'error', text: `${o.name}: ${p.name} is on a pin this board doesn't have.` }); continue; }
@@ -93,6 +94,21 @@ export function validate(content) {
       if (used.has(key)) issues.push({ level: 'error', text: `${bp.name} is used by both ${used.get(key)} and ${o.name}.` });
       else used.set(key, o.name);
     }
+  }
+  // one motor chosen by two drivers follows only one of them
+  const owner = new Map();
+  for (const o of content.objects) for (const [, id] of drivesOf(o)) {
+    const m = content.objects.find((x) => x.id === id);
+    if (owner.has(id)) issues.push({ level: 'warn', text: `${m?.name || id} is chosen by both ${owner.get(id)} and ${o.name}; it can only follow one driver.` });
+    else owner.set(id, o.name);
+  }
+  // two devices answering at one I2C address talk over each other
+  const at = new Map();
+  for (const o of comps) {
+    if (!CATALOG[o.type].pins.some((p) => p.role === 'sda') || conns[o.id]?.SDA == null || i2cAddress(o) < 0) continue;
+    const a = i2cAddress(o);
+    if (at.has(a)) issues.push({ level: 'warn', text: `${at.get(a)} and ${o.name} both answer at I2C address 0x${a.toString(16).toUpperCase()}. Use another address if it has one, or an I2C multiplexer.` });
+    else at.set(a, o.name);
   }
   return { ok: !issues.some((i) => i.level === 'error'), issues };
 }
@@ -197,6 +213,11 @@ export class Hardware {
       if (o.type !== type) continue;
       const m = this.byComp.get(o.id);
       if (m && Object.entries(pins).every(([n, p]) => p != null && p >= 0 && m[n] === p)) return o;
+    }
+    const o = this.objects.find((x) => x.type === type && this.byComp.get(x.id));
+    if (o && Object.values(pins).every((p) => Number.isInteger(p) && p >= 0)) {
+      const m = this.byComp.get(o.id), say = (q) => Object.keys(pins).map((n) => `${n} on ${q[n] ?? '(not wired)'}`).join(', ');
+      this.note(`${o.name}: the code uses ${say(pins)}, but it is wired ${say(m)}. Change the pin numbers in the code to match.`);
     }
     return null;
   }
@@ -410,6 +431,8 @@ export class Hardware {
 
   // --- simulator-facing outputs
   pinOf(obj, name) { return this.byComp.get(obj.id)?.[name]; }
+  // A one-time message beside the serial output (not an error: the sketch keeps running, as on a real board).
+  note(text) { this.noted ||= new Set(); if (this.noted.has(text)) return; this.noted.add(text); this.io.note?.(text); }
   level(obj, name) { const p = this.pinOf(obj, name); return p == null ? 0 : (this.values.get(p) || 0) / 255; }
   motorSpeed(obj) { // -1..1
     if (this.driven.has(obj.id)) return this.driverSpeed(obj);
@@ -443,17 +466,19 @@ export class Hardware {
     const hi = (n) => this.level(drv, n) > 0.5 ? 1 : 0;
     const en = (n) => this.pinOf(drv, n) == null ? 1 : this.level(drv, n); // L298N: no wire = jumper on = full speed
     let s = 0;
-    if (t === 'l298n') s = ch === 'B' ? (hi('IN3') - hi('IN4')) * en('ENB') : (hi('IN1') - hi('IN2')) * en('ENA');
+    const lv = (n) => this.level(drv, n); // PWM on an IN pin works too (ENA jumpered): the speed follows its duty cycle
+    if (t === 'l298n') s = ch === 'B' ? (lv('IN3') - lv('IN4')) * en('ENB') : (lv('IN1') - lv('IN2')) * en('ENA');
     else if (t === 'tb6612') s = hi('STBY') ? (ch === 'B' ? (hi('BIN1') - hi('BIN2')) * this.level(drv, 'PWMB') : (hi('AIN1') - hi('AIN2')) * this.level(drv, 'PWMA')) : 0;
     return obj.props?.invert ? -s : s;
   }
-  // ESC: Servo pulses 1000 µs (stop) to 2000 µs (full) -> 0..1; no signal = off
+  // ESC: Servo pulses 1000 µs (stop) to 2000 µs (full) -> 0..1; a reversible (3D) ESC: 1500 stop, 1000 full reverse -> -1..1; no signal = off
   escThrottle(obj) {
     const e = this.driven.get(obj.id);
     if (!e || CATALOG[e.drv.type].driver !== 'esc') return 0;
     const p = this.pinOf(e.drv, 'SIG');
     if (p == null || !this.servoAngles.has(p)) return 0;
     const us = 544 + (this.servoAngles.get(p) * (2400 - 544)) / 180;
+    if (e.drv.params?.kind === 'reversible') { const r = (us - 1500) / 500; return Math.abs(r) < 0.05 ? 0 : Math.min(1, Math.max(-1, r)); }
     return Math.min(1, Math.max(0, (us - 1000) / 1000));
   }
   stepDirSteps(obj) { const e = this.driven.get(obj.id); return e ? (this.stepCounts.get(e.drv.id) || 0) * (obj.props?.invert ? -1 : 1) : 0; }
