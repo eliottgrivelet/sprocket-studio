@@ -134,8 +134,61 @@ await step('undo / redo boolean', async () => {
   await click('button[title^="Redo"]');
   await until(() => $$('.olist > div').length === 1, 3000, 'redo');
 });
+await step('build screen: tabs and a separate 3D printing section', async () => {
+  const tabs = $$('.cat-tabs button').map((b) => b.textContent.trim());
+  if (tabs.join(',') !== 'Shapes,Mechanical,Electronics') throw new Error(`tabs: ${tabs.join(',')}`);
+  const sec = await until(() => byText('.ed-left .sec h4', '3D printing')?.closest('.sec'), 3000, '3D printing section');
+  if (!sec.classList.contains('print-sec')) throw new Error('3D printing section has no .print-sec');
+  if (![...sec.querySelectorAll('.part')].some((p) => p.textContent.includes('Spur gear'))) throw new Error('no Spur gear in the 3D printing section');
+  if (!sec.querySelector('.dropzone') || !byText('.print-sec button', 'Find parts online')) throw new Error('upload or online search missing from 3D printing');
+  const tile = $('.parts .part'), svg = tile.querySelector('svg.icon');
+  if (tile.getBoundingClientRect().width < 100 || svg.getBoundingClientRect().width < 28) throw new Error(`tile ${Math.round(tile.getBoundingClientRect().width)}px, icon ${Math.round(svg.getBoundingClientRect().width)}px`);
+});
+await step('build screen: find a part', async () => {
+  const box = $('.part-search');
+  const type = (v) => { box.value = v; box.dispatchEvent(new Event('input', { bubbles: true })); };
+  type('servo'); await sleep(100);
+  const names = $$('.parts-main .part').map((p) => p.textContent);
+  if (names.length < 2 || names.some((n) => !/servo/i.test(n))) throw new Error(`servo search: ${names.join(' | ')}`);
+  type('zzz'); await sleep(100);
+  if ($$('.parts-main .part').length || !byText('.ed-left', 'No parts match')) throw new Error('no-match message missing');
+  const before = $('.toolbar-float button[aria-pressed="true"][title^="Move"]');
+  box.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+  await sleep(50);
+  if (before && !$('.toolbar-float button[aria-pressed="true"][title^="Move"]')) throw new Error('typing E in the search box switched the gizmo');
+  type(''); await sleep(100);
+  if (!$$('.parts-main .part').length) throw new Error('clearing the search left no parts');
+});
+await step('build screen: selection bar (drop to floor, duplicate, delete)', async () => {
+  await click('.part', 'Box');
+  const n = $$('.olist > div').length;
+  const yIn = () => $$('.ed-right .xyz input')[1];
+  const y0 = parseFloat(yIn().value);
+  yIn().value = String(y0 + 10); yIn().dispatchEvent(new Event('change')); await sleep(100);
+  await click('.sel-bar button', 'Drop to floor', { wait: 150 });
+  if (Math.abs(parseFloat(yIn().value) - y0) > 0.1) throw new Error(`after drop y=${yIn().value} cm, want ${y0}`);
+  await click('.sel-bar button', 'Duplicate', { wait: 150 });
+  await until(() => $$('.olist > div').length === n + 1, 2000, 'duplicate');
+  await click('.sel-bar button', 'Delete', { wait: 150 });
+  await until(() => $$('.olist > div').length === n, 2000, 'delete');
+  if ($('.sel-bar')) throw new Error('selection bar still shown with nothing selected');
+});
+await step('build screen: snap, grid and camera views', async () => {
+  const btn = (label) => $(`.toolbar-float button[aria-label="${label}"]`);
+  for (const l of ['Snap', 'Grid']) {
+    const b = btn(l);
+    if (!b || b.getAttribute('aria-pressed') !== 'true') throw new Error(`${l} toggle missing or not on`);
+    b.click(); await sleep(100);
+    if (btn(l).getAttribute('aria-pressed') !== 'false') throw new Error(`${l} did not turn off`);
+    btn(l).click(); await sleep(100);
+  }
+  for (const v of ['Top view', 'Front view', 'Side view', '3D view']) {
+    btn(v).click(); await sleep(80);
+    if (btn(v).getAttribute('aria-pressed') !== 'true') throw new Error(`${v} not marked as current`);
+  }
+});
 await step('wheel auto-attaches to motor', async () => {
-  await click('.cat-tabs button', 'Mech');
+  await click('.cat-tabs button', 'Mechanical');
   { const tiles = $$('.parts .part'); const bare = tiles.filter((t) => !t.querySelector('svg.icon')).map((t) => t.textContent); if (!tiles.length || bare.length) throw new Error('part tiles without a drawn icon: ' + bare.join(', ')); }
   await click('.part', 'Gear motor');
   await click('.part', 'Wheel');
@@ -152,7 +205,7 @@ await step('edit properties (position, size, color)', async () => {
   return `pos y input=${$$('.ed-right .xyz input')[1].value}`;
 });
 await step('electronics: add Arduino + LED, auto-wire validates', async () => {
-  await click('.cat-tabs button', 'Elec');
+  await click('.cat-tabs button', 'Electronics');
   await click('.part', 'Arduino Uno');
   await click('.part', 'LED');
   await click('.modes button', 'Wire');
@@ -203,10 +256,9 @@ await step('back to build restores scene; autosave stored content + thumbnail', 
   if (!/hello/.test(row.content.electronics.code)) throw new Error('code not saved');
   return `saved ${row.content.objects.length} objects, settings ${JSON.stringify(row.content.settings)}, thumb ${row.thumbnail ? 'yes' : 'no'}`;
 });
-await step('3D print tab: add gear, upload STL, change units, part STL export', async () => {
+await step('3D printing section: add gear, upload STL, change units, part STL export', async () => {
   const n0 = $$('.olist > div').length;
-  await click('.cat-tabs button', '3D print');
-  await click('.part', 'Spur gear');
+  await click('.print-sec .part', 'Spur gear');
   await until(() => $$('.olist > div').length === n0 + 1, 3000, 'gear added');
   const teeth = $$('.ed-right .prop').find((p) => p.textContent.startsWith('Teeth'))?.querySelector('input');
   if (!teeth || teeth.value !== '20') throw new Error(`teeth input ${teeth?.value}`);

@@ -53,6 +53,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   let saveTimer = null;
   let lastThumb = 0;
   let catTab = 'shapes';
+  let partQuery = '';
   let codeTab = content.electronics.codeMode || 'code';
   let blocksApi = null;
   const history = [JSON.stringify(snapshot())];
@@ -96,7 +97,6 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   moreBtn.onclick = () => popupMenu(moreBtn, [
     { label: 'Export STL for 3D printing', onClick: exportSTL },
     { label: 'Download project file (.json)', onClick: async () => download(`${slug(project.title)}.json`, JSON.stringify({ title: project.title, description: project.description, content, assets: await exportAssets(content) }, null, 2)) },
-    { label: content.settings.gridVisible ? 'Hide grid' : 'Show grid', onClick: () => { content.settings.gridVisible = !content.settings.gridVisible; view.grid.visible = content.settings.gridVisible; } },
     { label: content.settings.axesVisible ? 'Hide axes' : 'Show axes', onClick: () => { content.settings.axesVisible = !content.settings.axesVisible; view.axes.visible = content.settings.axesVisible; } },
     'sep',
     { label: 'Take the tour', onClick: () => { tour = editorTour((sel) => shell.querySelector(sel)); } },
@@ -132,6 +132,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
 
   // floating tools
   const floatBar = h('div', { class: 'toolbar-float' });
+  const selBar = h('div', { class: 'sel-bar', role: 'toolbar', 'aria-label': 'Selected parts' });
   const hint = h('div', { class: 'view-hint' });
   viewHost.append(floatBar, hint);
 
@@ -339,6 +340,12 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     changed();
   }
 
+  // Rest each selected part on the floor (its real lowest point, rotation included); wheels follow their motor.
+  function dropSelected() {
+    for (const id of sel) { const o = byId().get(id); if (!o || o.attach?.to) continue; dropToFloor(o); snapAttachedTo(o); }
+    changed(); renderPanels();
+  }
+
   function duplicateSelected() {
     if (readOnly || !sel.length) return;
     const ids = [];
@@ -396,7 +403,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   // ------------------------------------------------------------------ panels
   function renderPanels() {
     if (main.querySelector('.code-pane')) leaveCode();
-    clear(left); clear(right); clear(floatBar); livePropUpdate = null;
+    clear(left); clear(right); clear(floatBar); clear(selBar); selBar.remove(); livePropUpdate = null;
     main.classList.toggle('code-mode', mode === 'code');
     Object.entries(modeBtns).forEach(([k, b]) => { b.classList.toggle('on', k === mode); if (k === mode) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
     refreshSteps();
@@ -418,11 +425,25 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
           onFork ? 'Click “Build your own” to copy it into your workshop and change anything.' : '')));
     }
     if (!readOnly) {
-      const tabs = h('div', { class: 'cat-tabs' }, ...CATEGORIES.map((c) => h('button', { class: c.id === catTab ? 'on' : '', onclick: () => { catTab = c.id; renderPanels(); } }, c.label)));
-      const grid = h('div', { class: 'parts' }, ...Object.values(CATALOG).filter((d) => d.category === catTab).map((d) =>
-        pressable(h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) }, h('span', { class: 'pi' }, icon(d.icon, { size: 22 })), d.label), `Add ${d.label}`)));
-      left.append(h('div', { class: 'sec' }, h('h4', null, 'Parts'), tabs, grid));
-      if (catTab === 'print') left.append(renderUploads());
+      const tile = (d) => pressable(h('div', { class: 'part', title: d.tip ? `Add ${d.label}. ${d.tip}` : `Add ${d.label}`, onclick: () => addPart(d.type) },
+        h('span', { class: 'pi' }, icon(d.icon, { size: 30 })), h('span', { class: 'pl' }, d.label)), `Add ${d.label}`);
+      const tabs = h('div', { class: 'cat-tabs' }, ...CATEGORIES.filter((c) => c.id !== 'print').map((c) =>
+        h('button', { class: c.id === catTab ? 'on' : '', 'aria-pressed': String(c.id === catTab), onclick: () => { catTab = c.id; partQuery = ''; renderPanels(); } }, c.label)));
+      const grid = h('div', { class: 'parts parts-main' });
+      // "Find a part" searches every tab (3D-printable parts too); filtering in place keeps the box focused
+      const fillGrid = () => {
+        const q = partQuery.trim().toLowerCase();
+        const defs = Object.values(CATALOG).filter((d) => (q ? `${d.label} ${d.type.replace(/_/g, ' ')}`.toLowerCase().includes(q) : d.category === catTab));
+        grid.replaceChildren(...defs.map(tile));
+        if (q && !defs.length) grid.append(h('div', { class: 'tiny parts-none' }, `No parts match “${partQuery.trim()}”.`));
+        tabs.classList.toggle('dim', !!q);
+      };
+      const search = h('input', { class: 'input part-search', type: 'search', placeholder: 'Find a part', 'aria-label': 'Find a part', value: partQuery });
+      search.addEventListener('input', () => { partQuery = search.value; fillGrid(); });
+      search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { search.value = ''; partQuery = ''; fillGrid(); } });
+      fillGrid();
+      left.append(h('div', { class: 'sec' }, h('h4', null, 'Parts'), search, tabs, grid));
+      left.append(renderUploads(Object.values(CATALOG).filter((d) => d.category === 'print').map(tile)));
 
       const csgOk = sel.length >= 2 && sel.every((id) => canCsg(byId().get(id) || {}));
       const isCsg = sel.length === 1 && byId().get(sel[0])?.type === 'csg';
@@ -435,11 +456,29 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
         h('div', { class: 'tiny', style: { marginTop: '6px' } }, 'Shift-click shapes. The first selected is A.')));
 
       const gm = view.gizmo.mode;
+      const toggle = (on, label, title, ico, onclick) => h('button', { class: `btn ${on ? 'active' : ''}`, 'aria-pressed': String(on), 'aria-label': label, title, onclick }, icon(ico), h('span', { class: 'tl' }, label));
+      const viewBtn = (name, text) => h('button', { class: `btn view-btn ${view.view === name ? 'active' : ''}`, 'aria-pressed': String(view.view === name), 'aria-label': `${text} view`, title: `${text} view`,
+        onclick: () => { view.viewFrom(name); renderPanels(); } }, text);
       floatBar.append(
-        h('button', { class: `btn ${gm === 'translate' ? 'active' : ''}`, title: 'Move (W)', onclick: () => { view.setMode('translate'); renderPanels(); } }, icon('move'), 'Move'),
-        h('button', { class: `btn ${gm === 'rotate' ? 'active' : ''}`, title: 'Rotate (E)', onclick: () => { view.setMode('rotate'); renderPanels(); } }, icon('restart'), 'Rotate'),
+        h('button', { class: `btn ${gm === 'translate' ? 'active' : ''}`, 'aria-pressed': String(gm === 'translate'), title: 'Move (W)', onclick: () => { view.setMode('translate'); renderPanels(); } }, icon('move'), 'Move'),
+        h('button', { class: `btn ${gm === 'rotate' ? 'active' : ''}`, 'aria-pressed': String(gm === 'rotate'), title: 'Rotate (E)', onclick: () => { view.setMode('rotate'); renderPanels(); } }, icon('restart'), 'Rotate'),
+        h('span', { class: 'tb-sep', 'aria-hidden': 'true' }),
+        toggle(view.snap, 'Snap', view.snap ? 'Snap is on: 5 mm steps and 15° turns' : 'Snap is off: move freely', 'magnet', () => { view.setSnap(!view.snap); renderPanels(); }),
+        toggle(content.settings.gridVisible, 'Grid', 'Show or hide the floor grid', 'grid', () => {
+          content.settings.gridVisible = !content.settings.gridVisible; view.grid.visible = content.settings.gridVisible; changed(); renderPanels(); }),
+        h('span', { class: 'tb-sep', 'aria-hidden': 'true' }),
+        viewBtn('top', 'Top'), viewBtn('front', 'Front'), viewBtn('side', 'Side'), viewBtn('3d', '3D'),
         h('button', { class: 'btn', title: 'Frame (F)', 'aria-label': 'Frame the view', onclick: () => view.frame(sel.length ? sel.map((id) => byId().get(id)) : content.objects) }, icon('frame')),
       );
+      // what you can do with the selected parts, right where they are
+      if (sel.length) {
+        viewHost.append(selBar);
+        selBar.append(
+          h('span', { class: 'tiny' }, sel.length === 1 ? byId().get(sel[0])?.name || '1 part' : `${sel.length} parts`),
+          h('button', { class: 'btn sm', onclick: duplicateSelected }, icon('copy'), 'Duplicate'),
+          h('button', { class: 'btn sm', onclick: dropSelected }, icon('down'), 'Drop to floor'),
+          h('button', { class: 'btn sm danger', onclick: deleteSelected }, icon('trash'), 'Delete'));
+      }
     }
     renderProps();
     renderOverview();
@@ -459,7 +498,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       } catch (e) { toast(e.message, 'error'); }
       t?.remove?.();
     }
-    if (catTab === 'print' && mode === 'build') renderPanels();
+    if (mode === 'build') renderPanels();
   }
   function openSearch(site, initialThing = null) {
     return openPartsSearch({
@@ -483,14 +522,14 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       renderPanels();
     } catch (e) { toast(e.message, 'error'); }
   }
-  function renderUploads() {
+  function renderUploads(printTiles) {
     const fileIn = h('input', { type: 'file', accept: ACCEPT, multiple: true, style: { display: 'none' } });
     fileIn.addEventListener('change', () => { importFiles([...fileIn.files]); fileIn.value = ''; });
     const drop = h('div', { class: 'dropzone', onclick: () => fileIn.click() },
       h('div', null, icon('upload', { size: 24 })),
       h('div', null, h('b', null, 'Upload a 3D-print file')),
       h('div', { class: 'tiny' }, 'STL, 3MF, OBJ, PLY or GLB. Or drop it anywhere on the 3D view.'), fileIn);
-    const urlIn = h('input', { class: 'input', placeholder: 'Link to an .stl or .3mf' });
+    const urlIn = h('input', { class: 'input', placeholder: 'Link to an .stl or .3mf', 'aria-label': 'Link to a 3D-print file' });
     urlIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && urlIn.value.trim()) importLink(urlIn.value); });
     const samples = h('div', { class: 'tiny', style: { lineHeight: 1.7 } }, 'Try: ',
       ...SAMPLES.flatMap((s, i) => [i ? ' · ' : '', h('a', { href: '#', onclick: (e) => { e.preventDefault(); importLink(s.url); } }, s.name)]));
@@ -510,12 +549,16 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
           icon('mesh'), h('span', { class: 'grow' }, a.name), h('span', { class: 'tiny' }, `${a.format.toUpperCase()}`), del));
       }
     }).catch(() => { clear(mine); mine.append(h('div', { class: 'tiny' }, 'File storage is unavailable in this browser.')); });
-    const tvBtn = h('button', { class: 'btn primary tv-open', style: { width: '100%', marginBottom: '8px' }, onclick: () => openSearch() }, icon('search'), 'Find parts online');
-    return h('div', { class: 'sec' }, h('h4', null, 'Your own parts'), tvBtn, drop,
+    const tvBtn = h('button', { class: 'btn tv-open', style: { width: '100%', marginBottom: '8px' }, onclick: () => openSearch() }, icon('search'), 'Find parts online');
+    // Its own section, not a parts tab: printable parts, then files from you or the web.
+    return h('div', { class: 'sec print-sec' }, h('h4', null, icon('print'), '3D printing'),
+      h('p', { class: 'tiny', style: { margin: '0 0 8px' } }, 'Parts you print yourself. Each one exports as an STL from the Design panel.'),
+      h('div', { class: 'parts' }, ...printTiles),
+      h('h5', null, 'Your own files'), tvBtn, drop,
       h('div', { class: 'row', style: { margin: '8px 0 4px' } }, urlIn, h('button', { class: 'btn sm', onclick: () => urlIn.value.trim() && importLink(urlIn.value) }, 'Import')),
       samples,
       h('div', { class: 'tiny', style: { margin: '6px 0' } }, 'Searches Thingiverse, and opens Printables and MakerWorld in a new tab. You can also paste a model link above.'),
-      h('h4', { style: { marginTop: '12px' } }, 'My uploads'), mine);
+      h('h5', null, 'My uploads'), mine);
   }
 
   async function exportPartSTL(o) {
@@ -671,7 +714,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     const v = validate(content);
     if (comps.length) sec.append(h('div', { class: `check ${v.ok ? 'ok' : 'bad'}` }, icon(v.ok ? 'check' : 'warning'), v.ok ? (v.issues.length ? 'Wired, with warnings' : 'Everything is wired correctly') : 'Some parts need wiring'));
     for (const i of v.issues.slice(0, 6)) sec.append(h('div', { class: 'tiny', style: { color: i.level === 'error' ? '#fda4af' : '#fcd34d', marginBottom: '4px' } }, i.text));
-    if (!ctrl) { sec.append(h('div', { class: 'note' }, 'Add an Arduino Uno or ESP32 from the Elec parts first.')); }
+    if (!ctrl) { sec.append(h('div', { class: 'note' }, 'Add an Arduino Uno or ESP32 from the Electronics parts first.')); }
     if (!comps.length) sec.append(h('div', { class: 'tiny' }, 'No wireable parts yet: motors, servos, sensors, LEDs, buzzers and buttons have pins.'));
     const used = new Map();
     for (const o of comps) for (const [pn, pin] of Object.entries(content.electronics.connections[o.id] || {})) if (pin != null) used.set(pin, (used.get(pin) || 0) + 1);

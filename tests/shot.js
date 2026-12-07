@@ -29,7 +29,7 @@ if (q.get('print')) {
   location.hash = `#/project/${row.id}`;
   for (let i = 0; i < 100 && !document.querySelector('.ed canvas'); i++) await sleep(100);
   await sleep(300);
-  [...document.querySelectorAll('.cat-tabs button')].find((b) => b.textContent.includes('Print'))?.click();
+  // the 3D printing section is always shown in Build; nothing to open
   await sleep(200);
   [...document.querySelectorAll('.olist > div')].find((d) => d.textContent.includes(q.get('select') || meta.name))?.click();
 }

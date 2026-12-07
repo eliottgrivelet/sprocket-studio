@@ -59,6 +59,7 @@ export class Viewport {
     this.gizmo.setSize(0.8);
     this.gizmo.setTranslationSnap(0.005);
     this.gizmo.setRotationSnap(THREE.MathUtils.degToRad(15));
+    this.snap = true; this.view = '3d';
     this.gizmo.addEventListener('dragging-changed', (e) => {
       this.orbit.enabled = !e.value;
       if (!e.value && this.gizmo.object) this.onTransformEnd(this.gizmo.object);
@@ -183,6 +184,24 @@ export class Viewport {
       tube.userData.label = label;
       this.wireGroup.add(tube);
     });
+  }
+
+  // Snapping for the move/rotate handles: 5 mm steps and 15° turns, or free.
+  setSnap(on) {
+    this.snap = on;
+    this.gizmo.setTranslationSnap(on ? 0.005 : null);
+    this.gizmo.setRotationSnap(on ? THREE.MathUtils.degToRad(15) : null);
+  }
+
+  // Look at the orbit target from above, the front (+Z), the right side (+X), or the
+  // usual three-quarter angle, keeping the current distance.
+  viewFrom(name) {
+    const t = this.orbit.target, d = Math.max(0.15, this.camera.position.distanceTo(t));
+    const dirs = { top: [0, 1, 0.0001], front: [0, 0.12, 1], side: [1, 0.12, 0], '3d': [0.45, 0.35, 0.55] };
+    const v = new THREE.Vector3(...(dirs[name] || dirs['3d'])).normalize();
+    this.camera.position.copy(t).addScaledVector(v, d);
+    this.camera.lookAt(t);
+    this.view = name;
   }
 
   frame(objs) {
