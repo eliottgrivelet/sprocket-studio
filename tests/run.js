@@ -1078,6 +1078,50 @@ await test('steps: ticks follow the robot', async () => {
   eq(stepStatus(c, { codeSource: 'void loop( {' }).code, false);
 });
 
+await test('steps: an untouched Blocks program does not tick Code', async () => {
+  const { stepStatus } = await import('../js/editor/steps.js');
+  const c = EXAMPLES.lineFollower().content; ensureElectronics(c);
+  // what the Blocks tab generates for its starter "program" block on a wired robot
+  const starter = '// Generated from blocks. Switch to the C++ tab to edit by hand.\n\nvoid setup() {\n  Serial.begin(9600);\n  pinMode(5, OUTPUT); // Left motor IN1\n  pinMode(A0, INPUT); // Left IR\n\n}\n\nvoid loop() {\n\n}\n';
+  eq(stepStatus(c, { codeSource: starter }).code, false, 'starter blocks');
+  eq(stepStatus(c, { codeSource: 'void setup() {\n  Serial.begin(9600);\n}\n\nvoid loop() {\n  // nothing yet\n}\n' }).code, false, 'comment only');
+  eq(stepStatus(c, { codeSource: 'void setup() {\n  Serial.begin(9600);\n}\nvoid loop() {\n  digitalWrite(13, HIGH);\n}\n' }).code, true, 'one real line');
+  eq(stepStatus(c, { codeSource: 'void setup() {\n  Serial.begin(9600);\n  Serial.println("hi");\n}\nvoid loop() {}\n' }).code, true, 'setup does something');
+});
+
+await test('popup menu: keyboard opens into it, arrows move, Escape returns focus', async () => {
+  const { popupMenu } = await import('../js/ui/dom.js');
+  const anchor = document.createElement('button'); anchor.textContent = 'Open'; document.body.append(anchor); anchor.focus();
+  let picked = '';
+  popupMenu(anchor, [{ label: 'One', onClick: () => { picked = 'one'; } }, 'sep', { label: 'Two', onClick: () => { picked = 'two'; } }]);
+  await new Promise((r) => setTimeout(r, 20));
+  const menu = document.querySelector('.menu');
+  eq([menu?.getAttribute('role'), [...menu.querySelectorAll('button')].map((b) => b.getAttribute('role')), anchor.getAttribute('aria-expanded')], ['menu', ['menuitem', 'menuitem'], 'true']);
+  if (document.activeElement?.textContent !== 'One') throw new Error(`focus on open: ${document.activeElement?.outerHTML.slice(0, 60)}`);
+  const key = (k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+  key('ArrowDown'); eq(document.activeElement.textContent, 'Two', 'ArrowDown');
+  key('ArrowDown'); eq(document.activeElement.textContent, 'One', 'ArrowDown wraps');
+  key('Escape');
+  if (document.querySelector('.menu')) throw new Error('Escape left the menu open');
+  if (document.activeElement !== anchor) throw new Error('Escape did not return focus to the button');
+  eq(anchor.getAttribute('aria-expanded'), 'false');
+  popupMenu(anchor, [{ label: 'One', onClick: () => { picked = 'one'; } }]);
+  await new Promise((r) => setTimeout(r, 20));
+  document.activeElement.click();
+  eq([picked, !!document.querySelector('.menu'), document.activeElement === anchor], ['one', false, true], 'click picks, closes, refocuses');
+  anchor.remove();
+});
+
+await test('modal: opening focus skips hidden fields', async () => {
+  const { modal, h } = await import('../js/ui/dom.js');
+  let close;
+  const p = modal((box, c) => { close = c; box.append(h('h2', null, 'Parts'), h('textarea', { hidden: true }), h('div', { class: 'foot' }, h('button', { class: 'btn' }, 'Copy list'), h('button', { class: 'btn primary' }, 'Done'))); });
+  await new Promise((r) => setTimeout(r, 80));
+  const f = document.activeElement;
+  close(null); await p;
+  eq(f?.textContent, 'Done', 'focused element');
+});
+
 await test('icons: every catalog icon exists', async () => {
   const { icon } = await import('../js/ui/icons.js');
   const { CATALOG } = await import('../js/editor/catalog.js');

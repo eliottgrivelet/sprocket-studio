@@ -103,7 +103,7 @@ export default function dashboard({ app, tab = 'mine', query }) {
 
   function mineCard(p) {
     const open = () => navigate(`/project/${p.id}`);
-    const menuBtn = h('button', { class: 'btn sm ghost', title: 'More', 'aria-label': `More for ${p.title}` }, icon('more'));
+    const menuBtn = h('button', { class: 'btn sm ghost', title: 'More', 'aria-label': `More for ${p.title}`, 'aria-haspopup': 'menu' }, icon('more'));
     menuBtn.onclick = () => popupMenu(menuBtn, [
       { label: 'Rename', onClick: async () => { const t = await promptDialog({ title: 'Rename robot', label: 'Name', value: p.title }); if (t) await act(() => P.updateProject(p.id, { title: t }))(); } },
       p.status === 'completed'

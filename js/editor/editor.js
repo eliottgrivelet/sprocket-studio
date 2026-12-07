@@ -74,7 +74,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   const realBtn = h('button', { class: 'btn sm tape real-btn', title: 'What to buy and make to build this robot', onclick: () => openPartsList() }, icon('print'), h('span', { class: 'lbl' }, 'Build it for real'));
   const undoBtn = h('button', { class: 'btn sm ghost', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onclick: () => undo() }, icon('undo'));
   const redoBtn = h('button', { class: 'btn sm ghost', title: 'Redo (Ctrl+Y)', 'aria-label': 'Redo', onclick: () => redo() }, icon('redo'));
-  const moreBtn = h('button', { class: 'btn sm ghost', title: 'More', 'aria-label': 'More' }, icon('more'));
+  const moreBtn = h('button', { class: 'btn sm ghost', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu' }, icon('more'));
   moreBtn.onclick = () => popupMenu(moreBtn, [
     { label: 'Export STL for 3D printing', onClick: exportSTL },
     { label: 'Download project file (.json)', onClick: async () => download(`${slug(project.title)}.json`, JSON.stringify({ title: project.title, description: project.description, content, assets: await exportAssets(content) }, null, 2)) },
@@ -653,7 +653,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     const v = validate(content);
     if (comps.length) sec.append(h('div', { class: `check ${v.ok ? 'ok' : 'bad'}` }, icon(v.ok ? 'check' : 'warning'), v.ok ? (v.issues.length ? 'Wired, with warnings' : 'Everything is wired correctly') : 'Some parts need wiring'));
     for (const i of v.issues.slice(0, 6)) sec.append(h('div', { class: 'tiny', style: { color: i.level === 'error' ? '#fda4af' : '#fcd34d', marginBottom: '4px' } }, i.text));
-    if (!ctrl) { sec.append(h('div', { class: 'note' }, 'Add an Arduino Uno or ESP32 from the Elec library first.')); }
+    if (!ctrl) { sec.append(h('div', { class: 'note' }, 'Add an Arduino Uno or ESP32 from the Elec parts first.')); }
     if (!comps.length) sec.append(h('div', { class: 'tiny' }, 'No wireable parts yet: motors, servos, sensors, LEDs, buzzers and buttons have pins.'));
     const used = new Map();
     for (const o of comps) for (const [pn, pin] of Object.entries(content.electronics.connections[o.id] || {})) if (pin != null) used.set(pin, (used.get(pin) || 0) + 1);

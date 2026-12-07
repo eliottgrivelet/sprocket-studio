@@ -77,7 +77,8 @@ export function modal(build) {
     bg.append(box);
     document.body.append(bg);
     setTimeout(() => {
-      const f = box.querySelector('input:not([type=hidden]),textarea,select') || box.querySelector('.foot .btn.primary, .foot .btn.danger') || box.querySelector(FOCUSABLE);
+      const shown = (sel) => [...box.querySelectorAll(sel)].find((x) => x.offsetParent !== null);
+      const f = shown('input:not([type=hidden]),textarea,select') || shown('.foot .btn.primary, .foot .btn.danger') || shown(FOCUSABLE);
       (f || box).focus?.();
     }, 30);
   });
@@ -118,24 +119,46 @@ export function promptDialog({ title, label, value = '', placeholder = '', ok = 
 }
 
 // Popup menu anchored to an element. items: [{label, onClick, danger}] or 'sep'
+// Keyboard: opens with focus on the first item, arrows/Home/End move, Escape or Tab
+// closes and returns focus to the button that opened it.
+let closeOpenMenu = null;
 export function popupMenu(anchor, items) {
+  if (closeOpenMenu && anchor.getAttribute('aria-expanded') === 'true') { closeOpenMenu(true); return; } // second press closes it
+  closeOpenMenu?.(false);
   document.querySelectorAll('.menu').forEach((m) => m.remove());
   const r = anchor.getBoundingClientRect();
-  const menu = h('div', { class: 'menu' });
-  for (const it of items) {
-    if (it === 'sep') { menu.append(h('hr')); continue; }
-    if (!it) continue;
-    menu.append(h('button', { class: it.danger ? 'danger' : '', onclick: () => { menu.remove(); it.onClick(); } }, it.label));
+  const menu = h('div', { class: 'menu', role: 'menu' });
+  const off = (e) => { if (!menu.contains(e.target) && !anchor.contains(e.target)) close(false); };
+  function close(refocus) {
+    if (!menu.isConnected) return;
+    menu.remove();
+    anchor.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('mousedown', off);
+    closeOpenMenu = null;
+    if (refocus) anchor.focus();
   }
+  closeOpenMenu = close;
+  for (const it of items) {
+    if (it === 'sep') { menu.append(h('hr', { role: 'separator' })); continue; }
+    if (!it) continue;
+    menu.append(h('button', { class: it.danger ? 'danger' : '', role: 'menuitem', tabIndex: -1, onclick: () => { close(true); it.onClick(); } }, it.label));
+  }
+  const btns = () => [...menu.querySelectorAll('button')];
+  menu.addEventListener('keydown', (e) => {
+    const list = btns(), i = list.indexOf(document.activeElement);
+    const to = { ArrowDown: (i + 1) % list.length, ArrowUp: (i - 1 + list.length) % list.length, Home: 0, End: list.length - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); list[to]?.focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+    else if (e.key === 'Tab') { e.preventDefault(); close(true); }
+  });
+  anchor.setAttribute('aria-expanded', 'true');
   document.body.append(menu);
   const mw = menu.offsetWidth, mh = menu.offsetHeight;
   menu.style.left = Math.min(window.innerWidth - mw - 8, r.left + window.scrollX) + 'px';
   const below = r.bottom + 4 + mh < window.innerHeight;
   menu.style.top = (below ? r.bottom + 4 : r.top - mh - 4) + window.scrollY + 'px';
-  setTimeout(() => {
-    const off = (e) => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('mousedown', off); } };
-    document.addEventListener('mousedown', off);
-  });
+  btns()[0]?.focus();
+  setTimeout(() => { if (menu.isConnected) document.addEventListener('mousedown', off); });
 }
 
 export function timeAgo(iso) {

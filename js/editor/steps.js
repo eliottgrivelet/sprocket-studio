@@ -20,6 +20,27 @@ export function stepStatus(content, { codeSource = '' } = {}) {
   // Code: there is a program of your own and it parses.
   const src = String(codeSource || '');
   let code = false;
-  if (src.trim() && src.trim() !== SKETCHES.blank.code.trim()) { try { code = !check(src); } catch { code = false; } }
+  if (src.trim() && src.trim() !== SKETCHES.blank.code.trim() && doesSomething(src)) { try { code = !check(src); } catch { code = false; } }
   return { build, wire, code };
+}
+
+// The body of `void name() { ... }`, braces matched, or null.
+function body(src, name) {
+  const m = new RegExp(`void\\s+${name}\\s*\\(\\s*\\)\\s*\\{`).exec(src);
+  if (!m) return null;
+  let depth = 1, i = m.index + m[0].length;
+  const start = i;
+  for (; i < src.length && depth; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') depth--; }
+  return src.slice(start, i - 1);
+}
+
+// False for a program that only sets up pins and serial and then does nothing — the blank
+// sketch, or what the Blocks tab generates for its untouched starter block.
+function doesSomething(src) {
+  const plain = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const loop = body(plain, 'loop'), setup = body(plain, 'setup');
+  if (loop === null && setup === null) return true; // unusual shape: let the parser decide
+  if (loop && loop.replace(/[\s;]/g, '')) return true;
+  const rest = (setup || '').split(';').map((s) => s.trim()).filter((s) => s && !/^(Serial\.begin|pinMode)\s*\(/.test(s));
+  return rest.length > 0;
 }

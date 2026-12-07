@@ -25,6 +25,8 @@ for s in $SUITES; do
   # Headless Edge sometimes hands back the page before the suite finished (no "n/m" in the
   # title, no failures logged). Run it once more and say so, rather than hide it.
   if ! echo "$title" | grep -qE '[0-9]+/[0-9]+$'; then
+    first=$(grep -oE "\[$tag\] FAIL[^\"]*" "$PROFILE/err.txt" | sort -u | sed "s/^/   (first run) /")
+    [ -n "$first" ] && echo "$first"
     out=$(run_page); title=$(echo "$out" | grep -oE '<title>[^<]*' | sed 's/<title>//'); note='  (retried: first run returned no result)'
   fi
   printf '%-10s %s%s\n' "$page" "$title" "$note"
