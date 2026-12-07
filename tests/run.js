@@ -1211,6 +1211,91 @@ await test('account button: first name and initial from any name', async () => {
   eq([initialOf(' ada'), initialOf(''), initialOf('🤖 Robo'), initialOf('élodie')], ['A', 'M', '🤖', 'É']);
 });
 
+// ---------------------------------------------------------------- parts library
+{
+  const THREE = await import('three');
+  const { CATALOG, massOf, newObject, buildObject, applyChoice } = await import('../js/editor/catalog.js');
+  const { LIBRARY_GROUPS, LIBRARY_FILES, worksInTest } = await import('../js/editor/library/index.js');
+  const { MATERIALS } = await import('../js/editor/library/materials.js');
+  const { icon } = await import('../js/ui/icons.js');
+  const PL = await import('../js/editor/parts-list.js');
+  const { COVERAGE } = await import('./library-coverage.js');
+  const sizeOf = (o) => new THREE.Box3().setFromObject(buildObject(o, null)).getSize(new THREE.Vector3());
+  const lib = Object.values(CATALOG).filter((d) => d.library);
+  const choice = (d, key) => (d.paramSchema || []).find((r) => r[0] === key && r[2] === 'choice');
+  const pick = (o, key, value) => { applyChoice(o, key, value); return o; };
+
+  await test('library: every part builds with a finite size, mass > 0, known icon and group', () => {
+    if (lib.length < 90) throw new Error(`only ${lib.length} library parts`);
+    const groups = new Set(LIBRARY_GROUPS.map((g) => g.id)), bad = [];
+    for (const d of lib) {
+      try {
+        const s = sizeOf(newObject(d.type));
+        if (![s.x, s.y, s.z].every((v) => Number.isFinite(v) && v > 0)) bad.push(`${d.type}: size`);
+        if (!(massOf(newObject(d.type)) > 0)) bad.push(`${d.type}: mass`);
+        icon(d.icon);
+        if (!groups.has(d.group)) bad.push(`${d.type}: group ${d.group}`);
+        if (!d.specs(newObject(d.type).params).length) bad.push(`${d.type}: no specs`);
+      } catch (e) { bad.push(`${d.type}: ${e.message}`); }
+    }
+    if (bad.length) throw new Error(bad.slice(0, 8).join('; '));
+    return `${lib.length} parts`;
+  });
+  await test('library: a size choice rebuilds the model and changes the mass', () => {
+    const a = pick(pick(newObject('cap_screw'), 'size', 'M3'), 'length', 10), b = pick(pick(newObject('cap_screw'), 'size', 'M5'), 'length', 30);
+    const sa = sizeOf(a), sb = sizeOf(b);
+    if (!(sb.y > sa.y * 2 && sb.x > sa.x) || !(massOf(b) > massOf(a) * 3)) throw new Error(`${sa.y}→${sb.y}, ${massOf(a)}→${massOf(b)}`);
+  });
+  await test('library: material sets mass by density', () => {
+    const p = pick(newObject('sheet'), 'material', 'acrylic'), al = pick(newObject('sheet'), 'material', 'aluminium');
+    const want = MATERIALS.aluminium.density / MATERIALS.acrylic.density, got = massOf(al) / massOf(p);
+    if (Math.abs(got - want) > 0.05 * want) throw new Error(`ratio ${got}, want ${want}`);
+    if (al.color === p.color) throw new Error('material did not set colour');
+  });
+  await test('library: ids never collide with the built-in parts and labels are unique', () => {
+    const seen = new Map(), dup = [];
+    for (const d of Object.values(CATALOG)) { if (!d.label || !d.category) continue; const k = d.label.toLowerCase(); if (seen.has(k)) dup.push(`${d.type}/${seen.get(k)}`); seen.set(k, d.type); }
+    for (const t of ['box', 'wheel', 'motor_bo', 'servo', 'arduino', 'gear', 'plate']) if (CATALOG[t].library) throw new Error(`${t} overwritten`);
+    if (dup.length) throw new Error(`duplicate labels: ${dup.join(', ')}`);
+  });
+  await test('library: data files stay under 150 KB', async () => {
+    const files = ['index', 'builders', 'materials', ...LIBRARY_FILES];
+    let n = 0; for (const f of files) n += (await (await fetch(`../js/editor/library/${f}.js`)).text()).length;
+    if (n > 150 * 1024) throw new Error(`${Math.round(n / 1024)} KB`);
+    return `${Math.round(n / 1024)} KB`;
+  });
+  await test('library: existing parts sit in groups, and the working ones in Popular', () => {
+    for (const t of ['motor_bo', 'servo', 'ultrasonic', 'arduino', 'led']) if (CATALOG[t].group !== 'popular' || !worksInTest(CATALOG[t])) throw new Error(t);
+    for (const t of ['wheel', 'caster', 'plate', 'battery']) if (!LIBRARY_GROUPS.some((g) => g.id === CATALOG[t].group)) throw new Error(`${t} has no group`);
+    if (worksInTest(CATALOG.cap_screw)) throw new Error('a screw does not work in Test');
+  });
+  for (const [section, items] of Object.entries(COVERAGE)) {
+    await test(`library coverage: ${section}`, () => {
+      const missing = [];
+      for (const [name, ref] of items) {
+        const [kind, rest] = ref.split(':');
+        if (kind === 'material') { if (!MATERIALS[rest]) missing.push(name); continue; }
+        if (kind === 'supply') { if (!PL.SUPPLIES[rest] && !PL.TOOLS[rest]) missing.push(name); continue; }
+        const d = CATALOG[kind];
+        if (!d) { missing.push(name); continue; }
+        if (rest) { const [k, v] = rest.split('='); if (!choice(d, k)?.[3].some((c) => String(c[0]) === v)) missing.push(`${name} (${rest})`); }
+      }
+      if (missing.length) throw new Error(`${missing.length} missing: ${missing.slice(0, 12).join(', ')}`);
+      return `${items.length} items`;
+    });
+  }
+  await test('parts list: library parts are bought with their size; tools and supplies follow the parts', () => {
+    const s1 = pick(pick(newObject('cap_screw'), 'size', 'M3'), 'length', 10), s2 = pick(pick(newObject('cap_screw'), 'size', 'M3'), 'length', 10);
+    const content = { version: '1.1', objects: [s1, s2, newObject('arduino')] };
+    const list = PL.partsList(content);
+    const row = list.buy.find((r) => r.label === 'Socket-head cap screw');
+    if (!row || row.count !== 2 || row.detail !== 'M3 × 10 mm') throw new Error(JSON.stringify(list.buy));
+    const ts = PL.toolsFor(content);
+    if (!ts.tools.includes('2.5 mm hex key')) throw new Error(`tools: ${ts.tools.join(', ')}`);
+    if (!PL.partsListText(list, ts).includes('Tools and supplies')) throw new Error('no Tools and supplies section');
+  });
+}
+
 // ---------------------------------------------------------------- report
 const pass = results.filter((r) => r.ok).length;
 out.innerHTML = `${pass}/${results.length} passed\n\n` + results.map((r) => `<span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span> ${r.name}${r.detail ? `  —  ${String(r.detail).replace(/</g, '&lt;')}` : ''}`).join('\n');

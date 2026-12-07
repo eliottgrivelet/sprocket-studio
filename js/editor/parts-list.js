@@ -20,6 +20,8 @@ const rank = (type) => { const i = ORDER.findIndex((g) => g.includes(type)); ret
 const mm = (m) => Math.round(m * 1000);
 
 function detailOf(o) {
+  const d = CATALOG[o.type];
+  if (d?.library) return d.detail?.(o.params) || '';
   if (o.type === 'wheel') return `${mm(2 * (o.params?.r ?? CATALOG.wheel.params.r))} mm`;
   return '';
 }
@@ -52,12 +54,45 @@ export function partsList(content) {
   return { buy, make };
 }
 
-export function partsListText(list) {
+export function partsListText(list, ts) {
   if (!list.buy.length && !list.make.length) return 'Nothing to buy yet.';
   const lines = list.buy.map((r) => `${r.count} × ${r.label}${r.detail ? `, ${r.detail}` : ''}`);
   if (list.make.length) {
     if (lines.length) lines.push('');
     lines.push('Parts to 3D print or cut', ...list.make.map((m) => `  ${m.name}${m.dims ? `, ${m.dims}` : ''}`));
   }
+  if (ts && (ts.tools.length || ts.supplies.length)) {
+    lines.push('', 'Tools and supplies', ...ts.tools.map((t) => `  ${t}`), ...ts.supplies.map((s) => `  ${s}`));
+  }
   return lines.join('\n');
+}
+
+// ---- Tools and supplies: not parts of the robot, but what you need to build it.
+// Consumables (section 2 and 14 of the master list) and workshop tools (section 19).
+export const SUPPLIES = {
+  threadlocker: 'Removable threadlocker (blue)', retaining_compound: 'Retaining compound', anti_seize: 'Anti-seize',
+  superglue: 'Superglue (cyanoacrylate)', epoxy: 'Two-part epoxy', structural_tape: 'Structural tape',
+  foam_tape: 'Double-sided foam tape', silicone_sealant: 'Silicone sealant', jumper_wires: 'Jumper wires',
+  zip_ties: 'Cable ties', heat_shrink: 'Heat-shrink tubing', solder: 'Solder (lead-free)', flux: 'Flux',
+};
+export const TOOLS = {
+  screwdrivers: 'Small screwdriver set', side_cutters: 'Side cutters', hex_keys: 'Metric hex keys', usb_cable: 'USB cable for the board',
+  wire_strippers: 'Wire strippers', soldering_iron: 'Soldering iron', printer: '3D printer (or one at a library or makerspace)', calipers: 'Calipers',
+};
+const CORE_TOOLS = ['screwdrivers', 'side_cutters'];
+
+export function toolsFor(content) {
+  const c = migrateContent(structuredClone(content || {}));
+  const tools = new Set(CORE_TOOLS.map((k) => TOOLS[k])), supplies = new Set();
+  for (const o of c.objects || []) {
+    const d = CATALOG[o.type];
+    if (!d) continue;
+    for (const t of [].concat(d.needs?.(o.params) || [])) tools.add(t);
+    for (const s of d.supplies || []) supplies.add(SUPPLIES[s] || s);
+    if (d.controller) tools.add(TOOLS.usb_cable);
+    if (d.pins?.length) { supplies.add(SUPPLIES.jumper_wires); tools.add(TOOLS.wire_strippers); }
+    if (d.category === 'shapes' || d.category === 'print' || d.printable) tools.add(TOOLS.printer);
+  }
+  if (c.objects?.length) supplies.add(SUPPLIES.zip_ties);
+  return { tools: [...tools], supplies: [...supplies] };
 }

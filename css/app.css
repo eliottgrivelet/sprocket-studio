@@ -647,3 +647,23 @@ h2.h3 { font-size: 1.17em; }
 .print-toggle .chev { line-height: 0; transition: transform .15s; }
 .print-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .print-sec.open .print-toggle { margin-bottom: 10px; }
+
+/* Parts library: drop-down groups, group name on search results, works-in-Test mark, spec sheet */
+.parts-main.grouped { display: flex; flex-direction: column; gap: 6px; }
+.part-group .parts { margin: 8px 0 6px; }
+.group-toggle { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--paper-2); color: var(--ink); font: inherit; font-weight: 650; font-size: 13.5px; cursor: pointer; text-align: left; }
+.group-toggle:hover { background: var(--hover); }
+.group-toggle .chev { line-height: 0; transition: transform .15s; }
+.group-toggle[aria-expanded="true"] { background: var(--raised); }
+.group-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.ed-left .part { position: relative; }
+.ed-left .part .pg { display: block; margin-top: 2px; font-size: 11px; font-weight: 500; color: var(--muted); }
+.works-tag { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%;
+  background: color-mix(in srgb, var(--ok, #22c55e) 22%, transparent); color: var(--ok, #4ade80); line-height: 0; }
+.spec-sheet { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
+.spec-sheet h5 { margin: 0 0 6px; font-size: 12.5px; }
+.spec-sheet dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0 0 6px; font-size: 12.5px; }
+.spec-sheet dt { color: var(--muted); }
+.spec-sheet dd { margin: 0; overflow-wrap: anywhere; }
+.spec-sheet p { margin: 0; }
