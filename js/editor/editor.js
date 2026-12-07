@@ -36,6 +36,8 @@ import { WORLDS, TERRAINS } from './physics.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const toCm = (m) => r1(m * 100);
+// The joystick pad's position read aloud: "centred", or e.g. "left 25%, up 100%".
+export const stickWords = (x, y) => [x && `${x > 0 ? 'right' : 'left'} ${Math.round(Math.abs(x) * 100)}%`, y && `${y > 0 ? 'up' : 'down'} ${Math.round(Math.abs(y) * 100)}%`].filter(Boolean).join(', ') || 'centred';
 const fmtMm = (m) => (Math.round(m * 10000) / 10).toString();
 const deg = THREE.MathUtils.radToDeg, rad = THREE.MathUtils.degToRad;
 
@@ -946,8 +948,8 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       const s = stickState.get(o.id) || { x: 0, y: 0 };
       stickState.set(o.id, s);
       const dot = h('div', { class: 'stick-dot' });
-      const pad = h('div', { class: 'stick-pad', role: 'slider', tabindex: 0, 'aria-label': `${o.name}: drag, or use the arrow keys`, 'aria-valuetext': '' });
-      const show = () => { dot.style.left = `${50 + s.x * 40}%`; dot.style.top = `${50 - s.y * 40}%`; pad.setAttribute('aria-valuetext', `x ${s.x.toFixed(1)}, y ${s.y.toFixed(1)}`); };
+      const pad = h('div', { class: 'stick-pad', role: 'slider', tabindex: 0, 'aria-label': `${o.name}: drag, or use the arrow keys; Home centres it`, 'aria-valuemin': -100, 'aria-valuemax': 100, 'aria-valuenow': 0, 'aria-valuetext': 'centred' });
+      const show = () => { dot.style.left = `${50 + s.x * 40}%`; dot.style.top = `${50 - s.y * 40}%`; pad.setAttribute('aria-valuetext', stickWords(Math.round(s.x * 100) / 100, Math.round(s.y * 100) / 100)); pad.setAttribute('aria-valuenow', Math.round(s.x * 100)); };
       const move = (e) => {
         const r = pad.getBoundingClientRect();
         s.x = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2.5));
@@ -958,6 +960,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       pad.addEventListener('pointermove', (e) => { if (pad.hasPointerCapture(e.pointerId)) move(e); });
       pad.addEventListener('pointerup', () => { s.x = 0; s.y = 0; show(); }); // springs back to the middle
       pad.addEventListener('keydown', (e) => {
+        if (e.key === 'Home' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); s.x = 0; s.y = 0; show(); return; } // let go of the stick
         const d = { ArrowLeft: [-0.25, 0], ArrowRight: [0.25, 0], ArrowUp: [0, 0.25], ArrowDown: [0, -0.25] }[e.key];
         if (!d) return;
         e.preventDefault(); e.stopPropagation();
@@ -1017,6 +1020,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       world: content.settings.world, terrain: content.settings.terrain,
       onSerial: (t) => serialWrite(t),
       onError: (e) => serialWrite(`Error: ${e.message}`, 'err'),
+      onNote: (t) => serialWrite(`Note: ${t}`, 'err'),
     });
     sim.potValues = potState;
     sim.toggles = toggleState; sim.sticks = stickState; sim.knobs = knobState;

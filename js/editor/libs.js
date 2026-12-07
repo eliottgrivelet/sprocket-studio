@@ -163,6 +163,7 @@ export function* callLib(sk, obj, prop, a, e, scope) {
     if (!a.length) return '';
     const v = a[0];
     if (typeof v === 'string') return v;
+    if (a.length === 1 && sk.isChar(e.args[0], scope)) return String.fromCharCode(v);
     if (a.length > 1 && sk.isInt(e.args[0], scope)) return Math.trunc(v).toString(a[1]).toUpperCase();
     return fmt(v, !sk.isInt(e.args[0], scope), a[1] ?? 2);
   };
@@ -209,7 +210,7 @@ export function* callLib(sk, obj, prop, a, e, scope) {
         for (const b of hw.uartPoll(obj.rx, obj.baud, now())) { if (obj.buf.length < 64) obj.buf.push(b); else obj.over = true; } // 64-byte buffer, like the library
       };
       switch (prop) {
-        case 'begin': obj.baud = Math.trunc(a[0]); hw.uartPoll(obj.rx, obj.baud, now(), true); return;
+        case 'begin': obj.baud = Math.trunc(a[0]); hw.uartPoll(obj.rx, obj.baud, now()); return; // bytes sent before begin() are lost
         case 'end': obj.baud = 0; obj.buf = []; return;
         case 'listen': return 1;
         case 'isListening': return obj.baud ? 1 : 0;
@@ -239,7 +240,7 @@ export function* callLib(sk, obj, prop, a, e, scope) {
       if (prop === 'isValid') return obj.valid ? 1 : 0;
       if (prop === 'isUpdated') return obj.updated ? 1 : 0;
       if (prop === 'age') return obj.valid ? Math.round(now() - obj.at) : 0xFFFFFFFF;
-      obj.updated = false; // reading the value clears isUpdated(), as in TinyGPS++
+      const was = obj.updated; obj.updated = false; // reading the value clears isUpdated(), as in TinyGPS++
       const v = obj.v;
       switch (`${obj.__class}.${prop}`) {
         case 'TinyGPSLocation.lat': return obj.lat;
@@ -264,6 +265,7 @@ export function* callLib(sk, obj, prop, a, e, scope) {
         case 'TinyGPSAltitude.feet': return v / 100 * 3.2808399;
         case 'TinyGPSHDOP.hdop': return v / 100;
       }
+      obj.updated = was;
       return bad();
     }
     case 'HX711': {
@@ -409,9 +411,9 @@ export function* callLib(sk, obj, prop, a, e, scope) {
         case 'init': case 'begin': obj.dev = hw.i2cPart('lcd1602', obj.addr); if (obj.dev) lcdReset(hw.lcds.get(obj.dev.id)); return;
         case 'clear': if (st) { st.ddram.fill(32); st.addr = 0; st.shift = 0; lcdSync(st); } yield sleep(2); return;
         case 'home': if (st) { st.addr = 0; st.shift = 0; lcdSync(st); } yield sleep(2); return;
-        case 'setCursor': if (st) { const r = Math.max(0, Math.min(1, Math.trunc(a[1]))); st.addr = r * 40 + Math.max(0, Math.min(39, Math.trunc(a[0]))); lcdSync(st); } return;
+        case 'setCursor': if (a.length < 2) return sk.err('setCursor needs a column and a row, like lcd.setCursor(0, 1)', e); if (st) { const r = Math.max(0, Math.min(1, Math.trunc(a[1]))); st.addr = r * 40 + Math.max(0, Math.min(39, Math.trunc(a[0]))); lcdSync(st); } return;
         case 'print': { const s = text(); put(s); return s.length; }
-        case 'println': { const s = text(); put(s); return s.length; } // the library has no new line: it shows two odd characters
+        case 'println': { const s = text() + '\r\n'; put(s); return s.length; } // the library has no new line: \r\n show as two odd characters
         case 'write': if (st) lcdChar(st, Math.trunc(a[0]) & 255); return 1;
         case 'backlight': case 'setBacklight': if (st) { st.backlight = prop === 'backlight' || !!a[0]; lcdSync(st); } return;
         case 'noBacklight': if (st) { st.backlight = false; lcdSync(st); } return;
@@ -475,7 +477,7 @@ function lcdChar(st, code) {
   lcdSync(st);
 }
 function lcdSync(st) {
-  st.rows = [0, 1].map((r) => Array.from({ length: 16 }, (_, c) => { const v = st.ddram[r * 40 + ((c + st.shift) % 40)]; return v < 8 ? '■' : String.fromCharCode(v); }).join(''));
+  st.rows = [0, 1].map((r) => Array.from({ length: 16 }, (_, c) => { const v = st.ddram[r * 40 + ((c + st.shift) % 40)]; return v < 16 ? '■' : String.fromCharCode(v); }).join(''));
   st.version++;
 }
 function tmSync(st) {

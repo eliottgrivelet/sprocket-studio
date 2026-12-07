@@ -1961,6 +1961,85 @@ void loop() { delay(100); }`, 1);
     if (inGroup(CATALOG.cap_screw, 'popular')) throw new Error('screw in Popular');
     return 'ok';
   });
+  // ---- deferred minors, fixed
+  await test('minor fix: characters print as characters, and a float named like a library constant prints as a float', () => {
+    const { serial } = runSketch(prog(`char c = 'A'; Serial.print('A'); Serial.print(c); Serial.print((char)66); Serial.println(c + 1); float SEG_A = 1.5; Serial.println(SEG_A); char s[] = "hi"; Serial.println(s[0]);`));
+    eq(serial, 'AAB66\n1.50\nh\n');
+  });
+  await test('minor fix: wiring check: optional enable pins, unused channels, PCA9685 wording, shared motors and I2C clashes', () => {
+    const I2Cw = { SDA: 18, SCL: 19 };
+    const content = { objects: [newObject('arduino', { id: 'U' }), newObject('motor_bo', { id: 'M', name: 'Left' }), newObject('l298n', { id: 'D', name: 'Driver 1', props: { motorA: 'M' } }),
+      newObject('nema17', { id: 'N' }), newObject('a4988', { id: 'S', props: { motor: 'N' } })],
+    electronics: { controller: 'U', connections: { D: { IN1: 7, IN2: 8 }, S: { STEP: 3, DIR: 4 } } } };
+    const v = validate(content);
+    if (v.issues.length) throw new Error(`clean build flagged: ${v.issues.map((i) => i.text).join('; ')}`);
+    content.objects.push(newObject('pca9685', { id: 'P', name: 'Servo board' }), newObject('l298n', { id: 'D2', name: 'Driver 2', props: { motorB: 'M' } }),
+      newObject('vl53l0x', { id: 'T', name: 'ToF' }), newObject('tcs34725', { id: 'K', name: 'Colour' }));
+    Object.assign(content.electronics.connections, { P: I2Cw, D2: { IN3: 9, IN4: 10 }, T: I2Cw, K: I2Cw });
+    const t = validate(content).issues.map((i) => i.text).join('; ');
+    if (/Servo board: choose the motor/.test(t) || !/Servo board: choose the servos/.test(t)) throw new Error(`PCA9685: ${t}`);
+    if (!/Left is chosen by both Driver 1 and Driver 2/.test(t)) throw new Error(`shared motor: ${t}`);
+    if (!/ToF and Colour both answer at I2C address 0x29/.test(t)) throw new Error(`I2C clash: ${t}`);
+    return t;
+  });
+  await test('minor fix: PWM on an L298N IN pin (ENA jumpered) sets the speed in proportion', async () => {
+    const speed = async (v) => {
+      const c = rig([newObject('motor_bo', { id: 'M', position: V(0, 0.1, 0), fixed: true }), newObject('wheel', { id: 'W', position: V(0.056, 0.1, 0), attach: { to: 'M' } }),
+        newObject('l298n', { id: 'D', position: V(0.1, 0.01, 0), props: { motorA: 'M' } })], { D: { IN1: 7, IN2: 8 } }, '', `analogWrite(7, ${v}); digitalWrite(8, LOW);`);
+      const r = await runSim(c, 1);
+      const w = r.sim.shaftSpeed(r.sim.bindings.find((x) => x.motorObj.id === 'M')); r.done();
+      return w;
+    };
+    const full = await speed(255), half = await speed(128);
+    if (!(full > 15 && Math.abs(half / full - 0.5) < 0.1)) throw new Error(`IN1 255 -> ${full.toFixed(1)}, 128 -> ${half.toFixed(1)} rad/s`);
+    return `IN1 255 -> ${full.toFixed(1)} rad/s, 128 -> ${half.toFixed(1)}`;
+  });
+  await test('minor fix: a reversible ESC stops at 1500 µs and runs backwards below it', async () => {
+    const speed = async (kind, us) => {
+      const esc = newObject('esc', { id: 'E', position: V(0.1, 0.01, 0), props: { motor: 'B' } }); applyChoice(esc, 'kind', kind);
+      const c = rig([newObject('bldc_outrunner', { id: 'B', position: V(0, 0.1, 0), fixed: true }), esc, newObject('box', { id: 'A', position: V(0.024, 0.1, 0), params: { x: 0.004, y: 0.04, z: 0.004 }, attach: { to: 'B' } })], { E: { SIG: 9 } }, '');
+      c.electronics.code = `#include <Servo.h>\nServo e;\nvoid setup() { e.attach(9); e.writeMicroseconds(${us}); }\nvoid loop() { delay(100); }`;
+      const r = await runSim(c, 1);
+      const w = r.sim.shaftSpeed(r.sim.bindings.find((x) => x.motorObj.id === 'B')); r.done();
+      return w;
+    };
+    const stop = await speed('reversible', 1500), back = await speed('reversible', 1000), fwd = await speed('reversible', 2000), plain = await speed('fwd', 1500);
+    if (!(Math.abs(stop) < 1 && back < -10 && fwd > 10 && plain > 5)) throw new Error(`reversible 1500 ${stop.toFixed(1)}, 1000 ${back.toFixed(1)}, 2000 ${fwd.toFixed(1)}; forward-only 1500 ${plain.toFixed(1)}`);
+    return `reversible: 1500 -> ${stop.toFixed(1)}, 1000 -> ${back.toFixed(1)}, 2000 -> ${fwd.toFixed(1)} rad/s`;
+  });
+  await test('minor fix: an A4988 drives the closed-loop stepper', async () => {
+    const c = rig([newObject('closed_loop_stepper', { id: 'N', position: V(0, 0.1, 0), fixed: true }), newObject('a4988', { id: 'D', position: V(0.1, 0.01, 0), props: { motor: 'N' } }),
+      newObject('box', { id: 'A', position: V(0.045, 0.1, 0.02), params: { x: 0.006, y: 0.006, z: 0.05 }, attach: { to: 'N' } })],
+      { D: { STEP: 3, DIR: 4 } }, '');
+    c.electronics.code = `void setup() { pinMode(3, OUTPUT); pinMode(4, OUTPUT); digitalWrite(4, HIGH);
+  for (int i = 0; i < 50; i++) { digitalWrite(3, HIGH); delayMicroseconds(500); digitalWrite(3, LOW); delay(5); } }
+void loop() { delay(100); }`;
+    const r = await runSim(c, 2);
+    const b = r.sim.bindings.find((x) => x.motorObj.id === 'N');
+    const ang = b ? r.sim.shaftAngle(b) * 180 / Math.PI : NaN; r.done();
+    if (!(Math.abs(ang - 90) < 4)) throw new Error(`50 pulses turned ${ang.toFixed(1)}°`);
+    return `50 pulses -> ${ang.toFixed(1)}°`;
+  });
+  await test('minor fix: LCD println shows the two odd characters; setCursor() without a column and row is an error', async () => {
+    const lcd = (body) => `#include <Wire.h>\n#include <LiquidCrystal_I2C.h>\nLiquidCrystal_I2C lcd(0x27, 16, 2);\nvoid setup() { lcd.init(); ${body} }\nvoid loop() { delay(100); }`;
+    const r = await sim6([newObject('lcd1602', { id: 'L', position: V(0, 0.01, 0) })], { L: I2C }, lcd('lcd.println("ab");'), 0.3);
+    const row = r.sim.hw.lcds.get('L').rows[0];
+    if (!row.startsWith('ab■■')) throw new Error(`[${row}]`);
+    const e = await sim6([newObject('lcd1602', { id: 'L', position: V(0, 0.01, 0) })], { L: I2C }, lcd('lcd.setCursor();'), 0.3).then(() => 'no error', (x) => x.message);
+    if (!/setCursor/.test(e)) throw new Error(e);
+    return `[${row}] / ${e}`;
+  });
+  await test('minor fix: a library begun on the wrong pins leaves a note saying where the part really is', async () => {
+    const r = await sim6([newObject('load_cell', { id: 'C', position: V(0, 0.0065, 0) }), newObject('hx711', { id: 'H', name: 'Scale amp', position: V(0.1, 0.01, 0.1), props: { cell: 'C' } })],
+      { H: { DT: 2, SCK: 3 } }, `#include "HX711.h"\nHX711 s;\nvoid setup() { Serial.begin(9600); s.begin(5, 6); Serial.println(s.is_ready()); }\nvoid loop() { delay(100); }`, 0.3);
+    const notes = r.sim.notes || [];
+    if (!notes.some((n) => /Scale amp/.test(n) && /DT on 2/.test(n) && /SCK on 3/.test(n))) throw new Error(JSON.stringify(notes));
+    return notes.join(' | ');
+  });
+  await test('minor fix: the joystick pad tells a screen reader where the stick is in words', async () => {
+    const { stickWords } = await import('../js/editor/editor.js');
+    eq([stickWords(0, 0), stickWords(0.5, 0), stickWords(-0.25, 1), stickWords(0, -0.75)].join(' | '), 'centred | right 50% | left 25%, up 100% | down 75%');
+  });
   await test('library: data files stay under 300 KB, 75 KB gzipped', async () => {
     const files = ['index', 'builders', 'materials', ...LIBRARY_FILES];
     let raw = '';
