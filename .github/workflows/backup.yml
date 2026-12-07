@@ -26,8 +26,14 @@ jobs:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           if [ -z "$DB_URL" ]; then echo "::error::Add the SUPABASE_DB_URL repository secret (DEPLOY.md, Backups)"; exit 1; fi
+          # tolerate stray spaces, quotes or a NAME= prefix pasted into the secret
+          DB_URL=$(printf '%s' "$DB_URL" | tr -d '\r\n' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g; s/^[A-Za-z_]+=//; s/^["'"'"']|["'"'"']$//g')
+          case "$DB_URL" in
+            postgres://*|postgresql://*) echo "connecting to: $(printf '%s' "$DB_URL" | sed -E 's#^(postgres(ql)?://)[^@]*@#\1***@#')" ;;
+            *) echo "::error::SUPABASE_DB_URL must start with postgresql:// (it starts with '$(printf '%s' "$DB_URL" | cut -c1-6)...')"; exit 1 ;;
+          esac
           f="sprocket-backup-$(date -u +%Y-%m-%d).dump"
-          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --schema=public --schema=auth --no-owner --no-privileges --format=custom --file="$f"
+          /usr/lib/postgresql/17/bin/pg_dump --dbname="$DB_URL" --schema=public --schema=auth --no-owner --no-privileges --format=custom --file="$f"
           /usr/lib/postgresql/17/bin/pg_restore --list "$f" | grep -c "TABLE DATA" | xargs echo "tables with data:"
           ls -la "$f"
           echo "FILE=$f" >> "$GITHUB_ENV"
