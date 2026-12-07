@@ -11,7 +11,7 @@ export default [
   P('pneumatic_wheel', 'Pneumatic tyre and rim', 'wheel', { kind: 'pneumatic', w: 50 }, wspec, { opts: { size: DIA([100, 150, 200, 250]) }, material: 'rubber', tags: 'air tyre,inflatable wheel,tire' }),
   P('solid_wheel', 'Solid tyre wheel', 'wheel', { w: 30 }, wspec, { opts: { size: DIA([60, 80, 100, 125, 150]) }, material: 'rubber', tags: 'solid tire,rubber wheel,puncture-proof' }),
   P('omni_wheel', 'Omni wheel', 'wheel', { kind: 'omni', w: 25 }, wspec, { opts: { size: DIA([48, 60, 100, 127]) }, material: 'aluminium', tags: 'omniwheel,holonomic,omni-directional' }),
-  P('mecanum_wheel', 'Mecanum wheel', 'wheel', { kind: 'mecanum', w: 40 }, wspec, { opts: { size: DIA([60, 80, 100, 152]), kind: [['left', 'Left-hand', { kind: 'mecanum' }], ['right', 'Right-hand', { kind: 'mecanum' }]] }, material: 'aluminium', tags: 'mecanum,strafe,holonomic' }),
+  P('mecanum_wheel', 'Mecanum wheel', 'wheel', { kind: 'mecanum', w: 40 }, wspec, { opts: { size: DIA([60, 80, 100, 152]), hand: [['left', 'Left-hand'], ['right', 'Right-hand']] }, material: 'aluminium', tags: 'mecanum,strafe,holonomic' }),
   P('swivel_caster', 'Swivel caster', 'wheel', { kind: 'caster', w: 18 }, wspec, { opts: { size: DIA([25, 40, 50, 75]) }, material: 'steel', tags: 'castor,swivel wheel' }),
   P('clamping_hub', 'Wheel hub', 'hub', {}, (p) => [['Shaft', `${p.d} mm ${p.kind}`], ['Bolt circle', '4 × M3 on 24 mm']], { opts: { kind: [['clamping', 'Clamping'], ['keyed', 'Keyed'], ['hex', 'Hex']], size: DIA([4, 5, 6, 8, 10]) }, material: 'aluminium', tags: 'mounting hub,hex hub,shaft hub,keyed hub' }),
   P('wheel_nut', 'Wheel nut', 'nut', { style: 'flange', size: 'M4' }, [['Thread', 'M4'], ['Type', 'flanged nyloc']], { tags: 'axle nut,lug nut' }),

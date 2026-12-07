@@ -72,6 +72,10 @@ export function partsListText(list, ts) {
 export const SUPPLIES = {
   gear_grease: 'Gear grease', bearing_grease: 'Bearing grease', dry_lube: 'Dry PTFE lubricant', chain_lube: 'Chain lubricant', oiler: 'Precision oiler (light machine oil)',
   thermal_paste: 'Thermal paste', silicone_casting: 'Silicone casting rubber (two-part)',
+  reusable_ties: 'Reusable cable ties', heat_shrink_adhesive: 'Adhesive-lined heat-shrink',
+  electrical_tape: 'Electrical tape', wire_labels: 'Wire labels', solder_paste: 'Solder paste',
+  stencil: 'Solder-paste stencil', desoldering_wick: 'Desoldering wick', chip_removal: 'Chip-removal alloy',
+  ipa: 'Isopropyl alcohol (cleaner)', conformal_coating: 'Conformal coating',
   threadlocker: 'Removable threadlocker (blue)', retaining_compound: 'Retaining compound', anti_seize: 'Anti-seize',
   superglue: 'Superglue (cyanoacrylate)', epoxy: 'Two-part epoxy', structural_tape: 'Structural tape',
   foam_tape: 'Double-sided foam tape', silicone_sealant: 'Silicone sealant', jumper_wires: 'Jumper wires',
@@ -80,6 +84,22 @@ export const SUPPLIES = {
 export const TOOLS = {
   screwdrivers: 'Small screwdriver set', side_cutters: 'Side cutters', hex_keys: 'Metric hex keys', usb_cable: 'USB cable for the board',
   wire_strippers: 'Wire strippers', soldering_iron: 'Soldering iron', printer: '3D printer (or one at a library or makerspace)', calipers: 'Calipers',
+  nut_drivers: 'Nut drivers', spanners: 'Spanners (wrenches)', sockets: 'Socket set', pliers: 'Pliers',
+  snap_ring_pliers: 'Snap-ring pliers', files: 'Files', deburr: 'Deburring tool', ruler: 'Steel ruler',
+  square: 'Try square', micrometer: 'Micrometer', feeler_gauges: 'Feeler gauges', thread_gauge: 'Thread pitch gauge',
+  dial_indicator: 'Dial indicator', protractor: 'Protractor', torque_wrench: 'Torque wrench', drill: 'Drill',
+  drill_press: 'Drill press', drill_bits: 'Drill bits', step_bits: 'Step drill bits', countersink: 'Countersink bit',
+  taps: 'Taps and tap wrench', dies: 'Dies and die holder', reamers: 'Reamers', saw: 'Hacksaw',
+  vise: 'Bench vise', clamps: 'Clamps', centre_punch: 'Centre punch', rivet_tool: 'Rivet tool',
+  rivet_nut_tool: 'Rivet-nut tool', nozzles: 'Spare printer nozzles', filament_dryer: 'Filament dryer',
+  cnc_router: 'CNC router', laser_cutter: 'Laser cutter', sheet_brake: 'Sheet-metal brake', mill: 'Milling machine',
+  lathe: 'Lathe', solder_tips: 'Spare soldering tips', hot_air: 'Hot-air station', ferrule_crimper: 'Ferrule crimper',
+  crimper: 'Connector crimper (matched to the connector)', heat_gun: 'Heat gun', pin_extractor: 'Pin extraction tool', multimeter: 'Multimeter',
+  oscilloscope: 'Oscilloscope', logic_analyzer: 'Logic analyser', electronic_load: 'Electronic load',
+  battery_tester: 'Battery tester', tachometer: 'Tachometer', ir_thermometer: 'Infrared thermometer',
+  spring_scale: 'Spring scale', work_mat: 'Anti-static work mat', pcb_holder: 'PCB holder', magnifier: 'Magnifier',
+  alligator_leads: 'Alligator leads', banana_leads: 'Banana leads', probe_hooks: 'Probe hooks',
+  shop_towels: 'Shop towels',
 };
 const CORE_TOOLS = ['screwdrivers', 'side_cutters'];
 

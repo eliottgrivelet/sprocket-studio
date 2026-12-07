@@ -33,6 +33,7 @@ export default [
   screw('shoulder_bolt', 'Shoulder bolt', 'shoulder', hexKey, { sizes: sizes(['M3', 'M4', 'M5', 'M6']), lengths: lengths([10, 16, 20, 25, 30, 40]), headLabel: 'Socket, with a smooth shoulder', tags: ['pivot bolt', 'stripper bolt', 'linkage'] }),
   screw('carriage_bolt', 'Carriage bolt', 'carriage', spanner, { sizes: sizes(['M5', 'M6', 'M8']), lengths: lengths([20, 30, 40, 50]), headLabel: 'Dome with square neck', tags: ['coach bolt', 'wood'] }),
   screw('flange_bolt', 'Flange bolt', 'flange', spanner, { sizes: sizes(['M4', 'M5', 'M6', 'M8']), lengths: lengths([10, 16, 20, 25, 30]), headLabel: 'Hex with flange' }),
+  screw('set_screw', 'Set (grub) screw', 'set', hexKey, { sizes: sizes(['M3', 'M4', 'M5', 'M6']), lengths: lengths([3, 4, 5, 6, 8, 10]), headLabel: 'Headless, cup point', tags: ['grub screw', 'pulley set screw'] }),
   { id: 'u_bolt', label: 'U-bolt', group: G, kind: 'ubolt', p: {}, opts: { size: sizes(['M5', 'M6', 'M8']), length: lengths([30, 40, 60]) }, material: 'steel', color: '#a1a1aa',
     specs: (p) => [['Thread', thread(p)], ['Leg length', `${p.length} mm`], ['Fits', 'tube up to 30 mm']], needs: spanner, tags: ['tube clamp', 'hardware'] },
   { id: 'eye_bolt', label: 'Eye bolt', group: G, kind: 'eyebolt', p: {}, opts: { size: sizes(['M4', 'M5', 'M6', 'M8']), length: lengths([20, 30, 40]) }, material: 'steel', color: '#a1a1aa',

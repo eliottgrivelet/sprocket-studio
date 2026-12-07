@@ -11,6 +11,7 @@
 //             "Build it for real" list; needs: (p) => tool labels; supplies: SUPPLIES ids
 import { BUILDERS as BASE_BUILDERS, BUILDER_ICON as BASE_ICON } from './builders.js';
 import { MECH_BUILDERS, MECH_ICONS } from './builders-mech.js';
+import { ELEC_BUILDERS, ELEC_ICONS } from './builders-elec.js';
 import { MATERIALS, densityOf, materialChoices } from './materials.js';
 import { geoVolume } from '../printables.js';
 import structure from './structure.js';
@@ -24,14 +25,21 @@ import arms from './arms.js';
 import fluids from './fluids.js';
 import enclosures from './enclosures.js';
 import vehicles from './vehicles.js';
+import power from './power.js';
+import drivers from './drivers.js';
+import controllers from './controllers.js';
+import sensors from './sensors.js';
+import wiring from './wiring.js';
+import circuit from './circuit.js';
+import iface from './interface.js';
 
-const BUILDERS = { ...BASE_BUILDERS, ...MECH_BUILDERS };
-const BUILDER_ICON = { ...BASE_ICON, ...MECH_ICONS };
-for (const k in MECH_BUILDERS) if (BASE_BUILDERS[k]) throw new Error(`builder "${k}" defined twice`);
+const BUILDERS = { ...BASE_BUILDERS, ...MECH_BUILDERS, ...ELEC_BUILDERS };
+const BUILDER_ICON = { ...BASE_ICON, ...MECH_ICONS, ...ELEC_ICONS };
+for (const k in { ...MECH_BUILDERS, ...ELEC_BUILDERS }) if ([BASE_BUILDERS, MECH_BUILDERS, ELEC_BUILDERS].filter((b) => b[k]).length > 1) throw new Error(`builder "${k}" defined twice`);
 
 // Data files (besides index, builders, materials), for the size budget test
-export const LIBRARY_FILES = ['common', 'builders-mech', 'structure', 'fasteners', 'shafts', 'drive', 'linear', 'motors', 'wheels', 'arms', 'fluids', 'enclosures', 'vehicles'];
-const DATA = [...structure, ...fasteners, ...shafts, ...drive, ...linear, ...motors, ...wheels, ...arms, ...fluids, ...enclosures, ...vehicles];
+export const LIBRARY_FILES = ['common', 'builders-mech', 'builders-elec', 'structure', 'fasteners', 'shafts', 'drive', 'linear', 'motors', 'wheels', 'arms', 'fluids', 'enclosures', 'vehicles', 'power', 'drivers', 'controllers', 'sensors', 'wiring', 'circuit', 'interface'];
+const DATA = [...structure, ...fasteners, ...shafts, ...drive, ...linear, ...motors, ...wheels, ...arms, ...fluids, ...enclosures, ...vehicles, ...power, ...drivers, ...controllers, ...sensors, ...wiring, ...circuit, ...iface];
 
 export const LIBRARY_GROUPS = [
   { id: 'popular', label: 'Popular', category: 'mechanical' },
@@ -63,7 +71,7 @@ export function worksInTest(d) {
   return !!(d && (d.pins?.length || d.motor || d.controller || d.sensor || d.input || d.collider === 'wheel' || d.type === 'caster'));
 }
 
-const CHOICE_LABEL = { size: 'Size', length: 'Length', profile: 'Profile', kind: 'Type', material: 'Material', shape: 'Shape', teeth: 'Teeth', bore: 'Bore', seal: 'Seal', form: 'Form', bores: 'Bores', ratio: 'Ratio', voltage: 'Voltage', travel: 'Travel', stroke: 'Stroke', rpm: 'Speed' };
+const CHOICE_LABEL = { size: 'Size', length: 'Length', profile: 'Profile', kind: 'Type', material: 'Material', shape: 'Shape', teeth: 'Teeth', bore: 'Bore', seal: 'Seal', form: 'Form', bores: 'Bores', ratio: 'Ratio', voltage: 'Voltage', cells: 'Cells', hand: 'Hand', travel: 'Travel', stroke: 'Stroke', rpm: 'Speed' };
 const volCache = new Map();
 function volumeOf(kind, p) {
   const k = kind + JSON.stringify(p);
