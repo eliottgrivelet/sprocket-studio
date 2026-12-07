@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import * as PR from './printables.js';
 import { getCached } from '../data/assets.js';
+import { dress } from './surfaces.js';
 import { libraryDefs, worksInTest } from './library/index.js';
 import { MATERIALS, PRINT_MATERIALS, densityOf, materialChoices } from './library/materials.js';
 
@@ -578,11 +579,16 @@ export function massOf(o) {
 }
 
 // Build the three.js object for a part (csg handled in csg.js and injected).
+// What a part's main body is made of, for its surface: its Material choice, the library part's
+// fixed material, or PLA for shapes and printed parts (null: judge each mesh by how it was drawn).
+const bodyMaterial = (o, d) => o.params?.material || d?.baseMaterial || (d?.controller ? 'pcb' : null) || (d?.category === 'shapes' || d?.printable || o.type === 'csg' ? 'pla' : null);
+
 export function buildObject(o, csgBuild) {
   const g = new THREE.Group();
   const d = CATALOG[o.type];
   const parts = o.type === 'csg' ? [csgBuild(o)] : d.build(o);
   for (const p of parts) g.add(p);
+  dress(g, o.color, bodyMaterial(o, d));
   g.userData.id = o.id;
   applyTransform(g, o);
   return g;

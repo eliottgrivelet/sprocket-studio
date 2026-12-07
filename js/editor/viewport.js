@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { buildObject, applyTransform } from './catalog.js';
 import { buildCsgMesh } from './csg.js';
+import { studioEnvironment } from './surfaces.js';
 import { sceneColors } from '../ui/theme.js';
 
 export class Viewport {
@@ -21,6 +22,7 @@ export class Viewport {
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.05;
     host.append(r.domElement);
     r.domElement.tabIndex = 0;
 
@@ -31,8 +33,10 @@ export class Viewport {
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.005, 60);
     this.camera.position.set(0.45, 0.35, 0.55);
 
-    s.add(new THREE.HemisphereLight('#dbeafe', '#1e293b', 1.4));
-    const sun = (this.sun = new THREE.DirectionalLight('#ffffff', 2.2));
+    s.environment = studioEnvironment(r); // soft studio reflections: metal looks like metal
+    s.environmentIntensity = 0.9;
+    s.add(new THREE.HemisphereLight('#dbeafe', '#1e293b', 0.7));
+    const sun = (this.sun = new THREE.DirectionalLight('#ffffff', 2.4));
     sun.position.set(1.5, 3, 1.2);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -236,6 +240,7 @@ export class Viewport {
     this.ro.disconnect();
     this.gizmo.dispose();
     this.orbit.dispose();
+    this.scene.environment?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss(); // free the GPU context now: browsers cap how many stay alive
     this.renderer.domElement.remove();

@@ -1,6 +1,7 @@
 // Offscreen thumbnail renderer for project content (used for seeded examples).
 import * as THREE from 'three';
 import { buildObject } from './catalog.js';
+import { studioEnvironment } from './surfaces.js';
 import { migrateContent } from './migrate.js';
 
 export function renderThumbnail(content, w = 400, h = 250) {
@@ -11,7 +12,8 @@ export function renderThumbnail(content, w = 400, h = 250) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#e6ece7');
-    scene.add(new THREE.HemisphereLight('#dbeafe', '#1e293b', 1.5));
+    scene.environment = studioEnvironment(renderer); scene.environmentIntensity = 0.9;
+    scene.add(new THREE.HemisphereLight('#dbeafe', '#1e293b', 0.8));
     const sun = new THREE.DirectionalLight('#fff', 2.2); sun.position.set(1.5, 3, 1.2); scene.add(sun);
     const group = new THREE.Group();
     for (const o of content.objects || []) if (o.type !== 'csg') group.add(buildObject(o));
