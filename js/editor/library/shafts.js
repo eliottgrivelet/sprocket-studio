@@ -5,8 +5,8 @@ const P = part('shafts');
 const D = (list) => list.map((d) => [d, `${d} mm`, { d }]);
 const BRG = [['623', '623 (3 × 10 × 4 mm)', { id: 3, od: 10, w: 4 }], ['625', '625 (5 × 16 × 5 mm)', { id: 5, od: 16, w: 5 }], ['608', '608 (8 × 22 × 7 mm)', { id: 8, od: 22, w: 7 }],
   ['6001', '6001 (12 × 28 × 8 mm)', { id: 12, od: 28, w: 8 }], ['6202', '6202 (15 × 35 × 11 mm)', { id: 15, od: 35, w: 11 }], ['6805', '6805 (25 × 37 × 7 mm)', { id: 25, od: 37, w: 7 }]];
-const brgSpecs = (p) => [['Bore', `${p.id} mm`], ['Outside', `${p.od} mm`], ['Width', `${p.w} mm`], ['Seal', { '2rs': 'rubber, both sides', zz: 'metal shields', open: 'open' }[p.seal] || 'rubber']];
-const SEAL = [['2rs', 'Sealed (2RS)', { seal: 'rubber' }], ['zz', 'Shielded (ZZ)', { seal: 'metal' }], ['open', 'Open', { seal: 'open' }]];
+const brgSpecs = (p) => [['Bore', `${p.id} mm`], ['Outside', `${p.od} mm`], ['Width', `${p.w} mm`], ['Seal', { '2rs': 'rubber, both sides', rubber: 'rubber, both sides', zz: 'metal shields', metal: 'metal shields', open: 'open' }[p.seal] || 'rubber, both sides']];
+const SEAL = [['2rs', 'Sealed (2RS)'], ['zz', 'Shielded (ZZ)'], ['open', 'Open']];
 const bore = (p) => [['Bore', `${p.d} mm`]];
 
 export default [

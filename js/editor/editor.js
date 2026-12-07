@@ -698,7 +698,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
       const rows = d.specs(o.params);
       sec.append(h('div', { class: 'spec-sheet' }, h('h5', null, 'Spec sheet'),
         h('dl', null, ...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, String(v))])),
-        h('p', { class: 'tiny' }, worksInTest(d) ? 'Works in Test.' : 'Looks and weight only: it sits on your robot in Test but doesn’t do anything.')));
+        h('p', { class: 'tiny' }, worksInTest(d) ? 'Works in Test.' : 'Looks and weight only: in Test it adds weight and can turn on a motor shaft, but it doesn’t sense, grip or drive anything.')));
     }
     const color = h('input', { type: 'color', value: o.color, disabled: ro });
     color.addEventListener('input', () => { o.color = color.value; view.rebuild(o); view.select(sel, { gizmo: !ro }); });

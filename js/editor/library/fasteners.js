@@ -14,12 +14,12 @@ const screw = (id, label, head, needs, extra = {}) => ({
 });
 const nut = (id, label, style, extra = {}) => ({
   id, label, group: G, kind: 'nut', p: { style }, opts: { size: m3first(extra.sizes || ALL) }, materials: extra.materials || ['steel', 'stainless', 'nylon'], material: 'steel',
-  color: '#a1a1aa', specs: (p) => [['Thread', thread(p)], ['Across flats', `${METRIC[p.size].nut} mm`], ...(extra.specs || [])],
+  color: '#a1a1aa', specs: (p) => [['Thread', thread(p)], ['Across flats', `${(METRIC[p.size] || METRIC.M3).nut} mm`], ...(extra.specs || [])],
   detail: (p) => p.size, needs: extra.needs === false ? undefined : spanner, tags: ['nut', 'hardware', ...(extra.tags || [])],
 });
 const washer = (id, label, style, extra = {}) => ({
   id, label, group: G, kind: 'washer', p: { style, ...(extra.p || {}) }, opts: { size: m3first(extra.sizes || ALL) }, materials: extra.materials || ['steel', 'stainless', 'nylon'], material: extra.material || 'steel',
-  color: extra.color || '#a1a1aa', specs: (p) => [['For', `${p.size} screws`], ['Outside', `${Math.round(METRIC[p.size].washer * (extra.p?.od || 1))} mm`], ...(extra.specs || [])],
+  color: extra.color || '#a1a1aa', specs: (p) => [['For', `${p.size} screws`], ['Outside', `${Math.round((METRIC[p.size] || METRIC.M3).washer * (extra.p?.od || 1))} mm`], ...(extra.specs || [])],
   detail: (p) => p.size, tags: ['washer', 'hardware', ...(extra.tags || [])],
 });
 const fixed = (id, label, kind, p, specs, extra = {}) => ({ id, label, group: G, kind, p, specs: () => specs, material: 'steel', color: '#a1a1aa', ...extra });
@@ -31,7 +31,7 @@ export default [
   screw('countersunk_screw', 'Countersunk screw', 'countersunk', buttonKey, { headLabel: 'Countersunk, flush (hex key)', tags: ['flat head', 'csk'] }),
   screw('pan_screw', 'Pan-head screw', 'pan', () => ['Phillips screwdriver'], { headLabel: 'Pan (Phillips)', tags: ['phillips', 'machine screw'] }),
   screw('shoulder_bolt', 'Shoulder bolt', 'shoulder', hexKey, { sizes: sizes(['M3', 'M4', 'M5', 'M6']), lengths: lengths([10, 16, 20, 25, 30, 40]), headLabel: 'Socket, with a smooth shoulder', tags: ['pivot bolt', 'stripper bolt', 'linkage'] }),
-  screw('carriage_bolt', 'Carriage bolt', 'carriage', spanner, { sizes: sizes(['M5', 'M6', 'M8']), lengths: lengths([20, 30, 40, 50]), headLabel: 'Dome with square neck', tags: ['coach bolt', 'wood'] }),
+  screw('carriage_bolt', 'Carriage bolt', 'carriage', spanner, { length: 20, sizes: sizes(['M5', 'M6', 'M8']), lengths: lengths([20, 30, 40, 50]), headLabel: 'Dome with square neck', tags: ['coach bolt', 'wood'] }),
   screw('flange_bolt', 'Flange bolt', 'flange', spanner, { sizes: sizes(['M4', 'M5', 'M6', 'M8']), lengths: lengths([10, 16, 20, 25, 30]), headLabel: 'Hex with flange' }),
   screw('set_screw', 'Set (grub) screw', 'set', hexKey, { sizes: sizes(['M3', 'M4', 'M5', 'M6']), lengths: lengths([3, 4, 5, 6, 8, 10]), headLabel: 'Headless, cup point', tags: ['grub screw', 'pulley set screw'] }),
   { id: 'u_bolt', label: 'U-bolt', group: G, kind: 'ubolt', p: {}, opts: { size: sizes(['M5', 'M6', 'M8']), length: lengths([30, 40, 60]) }, material: 'steel', color: '#a1a1aa',
@@ -72,7 +72,7 @@ export default [
 
   // threaded inserts
   { id: 'heatset_insert', label: 'Heat-set insert', group: G, kind: 'insert', p: { flange: true }, opts: { size: m3first(sizes(['M2', 'M2.5', 'M3', 'M4', 'M5'])) }, material: 'brass', color: '#d4a72c',
-    specs: (p) => [['Thread', thread(p)], ['Hole', `${Math.round(METRIC[p.size].d * 1.35 * 10) / 10} mm in the print`]], detail: (p) => p.size, needs: () => ['Soldering iron with an insert tip'], tags: ['3d print', 'brass insert', 'threaded insert'] },
+    specs: (p) => [['Thread', thread(p)], ['Hole', `${Math.round((METRIC[p.size] || METRIC.M3).d * 1.35 * 10) / 10} mm in the print`]], detail: (p) => p.size, needs: () => ['Soldering iron with an insert tip'], tags: ['3d print', 'brass insert', 'threaded insert'] },
   { id: 'pressfit_insert', label: 'Press-fit insert', group: G, kind: 'insert', p: {}, opts: { size: m3first(sizes(['M2', 'M3', 'M4', 'M5'])) }, material: 'brass', color: '#d4a72c', specs: (p) => [['Thread', thread(p)]], detail: (p) => p.size, needs: () => ['Arbor press or vice'], tags: ['threaded insert'] },
   { id: 'rivet_nut', label: 'Rivet nut', group: G, kind: 'rivet', p: { threaded: true, d: 6, length: 10 }, opts: { size: sizes(['M4', 'M3', 'M5', 'M6']) }, material: 'steel', color: '#a1a1aa', specs: (p) => [['Thread', thread(p)], ['Grip', '0.5–3 mm sheet']], detail: (p) => p.size, needs: () => ['Rivet-nut tool'], tags: ['nutsert', 'rivnut', 'sheet metal'] },
   { id: 'clinch_nut', label: 'Self-clinching nut', group: G, kind: 'insert', p: { flange: true, od: 1.8, length: 2 }, opts: { size: m3first(sizes(['M2.5', 'M3', 'M4', 'M5'])) }, material: 'steel', specs: (p) => [['Thread', thread(p)], ['Sheet', '1 mm and up']], detail: (p) => p.size, needs: () => ['Arbor press or vice'], tags: ['pem nut', 'sheet metal'] },

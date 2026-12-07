@@ -484,6 +484,21 @@ for (const [type, d] of Object.entries(libraryDefs())) {
 export { worksInTest };
 
 // Set a size/material style choice on a part: the value, its params patch, and (materials) colour.
+// A saved part whose choice values are missing or no longer offered (renamed, removed,
+// hand-edited) gets the part's default for that choice, with its patch. Returns o.
+export function sanitizeChoices(o) {
+  const d = CATALOG[o?.type];
+  if (!d?.paramSchema) return o;
+  const fresh = newObject(o.type).params;
+  for (const [key, , kind, list] of d.paramSchema) {
+    if (kind !== 'choice' || !Array.isArray(list)) continue;
+    if (list.some((c) => String(c[0]) === String(o.params?.[key]))) continue;
+    const c = list.find((x) => String(x[0]) === String(fresh[key])) || list[0];
+    o.params = { ...o.params, [key]: c[0], ...(c[2] || {}) };
+  }
+  return o;
+}
+
 export function applyChoice(o, key, value) {
   const row = (CATALOG[o.type]?.paramSchema || []).find((r) => r[0] === key && r[2] === 'choice');
   const c = row?.[3].find((x) => String(x[0]) === String(value));
@@ -523,10 +538,11 @@ export function newObject(type, overrides = {}) {
 export function massOf(o) {
   if (o.mass != null && o.mass > 0) return o.mass;
   const d = CATALOG[o.type];
-  if (d.mass) return d.mass;
+  if (d.mass) return typeof d.mass === 'function' ? d.mass(o.params || {}) : d.mass;
   if (d.volume) {
     const rho = d.density ? d.density(o.params) : o.params?.material ? densityOf(o.params.material, true) : DENSITY;
-    return Math.max(d.library ? 0.00005 : 0.002, d.volume(o.params) * rho);
+    const m = d.volume(o.params) * rho;
+    return Number.isFinite(m) ? Math.max(d.library ? 0.00005 : 0.002, m) : (d.library ? 0.00005 : 0.002);
   }
   if (o.type === 'csg') return Math.max(0.002, (o.children || []).reduce((s, c) => s + massOf(c), 0) * (o.op === 'union' ? 1 : 0.6));
   return 0.01;

@@ -38,7 +38,7 @@ export const MECH_BUILDERS = {
     const id = mmv(p.id || 8), od = mmv(p.od || 22), w = mmv(p.w || 7), m = metal(c);
     const out = [M(ring(od / 2, od / 2 - (od - id) * 0.16, w), m), M(ring(id / 2 + (od - id) * 0.16, id / 2, w), m)];
     if (p.kind === 'thrust') return [M(ring(od / 2, id / 2, w * 0.3), m, [0, w * 0.35, 0]), M(ring(od / 2, id / 2, w * 0.3), m, [0, -w * 0.35, 0]), M(new THREE.TorusGeometry((od + id) / 4, w * 0.22, 8, 24), metal('#e5e7eb'), null, [Math.PI / 2, 0, 0])];
-    out.push(M(ring(od / 2 - (od - id) * 0.16, id / 2 + (od - id) * 0.16, w * 0.9), p.seal === 'open' ? metal('#e5e7eb') : p.seal === 'rubber' ? mat('#b91c1c') : mat('#1f2937')));
+    out.push(M(ring(od / 2 - (od - id) * 0.16, id / 2 + (od - id) * 0.16, w * 0.9), p.seal === 'open' ? metal('#e5e7eb') : (!p.seal || p.seal === 'rubber' || p.seal === '2rs') ? mat('#b91c1c') : mat('#1f2937')));
     if (p.flange) out.push(M(ring(od / 2 + mmv(1.5), od / 2 - mmv(0.5), mmv(1.2)), m, [0, w / 2 - mmv(0.6), 0]));
     if (p.teeth) out.push(M(gearGeo(Math.round(od * 1000 / 3), 3, w, od * 1000 * 0.9), metal('#71717a')));
     return out;
