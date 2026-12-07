@@ -39,9 +39,25 @@ const db = await import('../js/data/db.js');
 const P = await import('../js/data/projects.js');
 
 await step('landing renders + community seeded', async () => {
-  await until(() => $('h1')?.textContent.includes('Build a robot'), 8000, 'landing');
+  await until(() => $('h1')?.textContent.includes('Test your robot'), 8000, 'landing');
   await until(() => db.getState().seeded, 4000, 'seed');
   return `${(await P.listCommunity()).length} community builds`;
+});
+await step('home: still picture without WebGL or with reduced motion', async () => {
+  const real = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...a) { return /webgl/i.test(type) ? null : real.call(this, type, ...a); };
+  try {
+    await go('/tutorials'); await go('/');
+    const img = await until(() => { const i = $('.hero-sim img'); return i && i.complete && i.naturalWidth > 0 ? i : null; }, 8000, 'still picture');
+    if (img.offsetParent === null) throw new Error('still picture is hidden');
+    if ($('h1').textContent.trim() !== 'Test your robot before you build it.') throw new Error(`h1: ${$('h1').textContent}`);
+    const lines = $$('.parts-card li').length;
+    if (lines < 5) throw new Error(`"You'll need" has ${lines} lines`);
+    await sleep(1500);
+    if ($('.hero-sim canvas')) throw new Error('a canvas appeared without WebGL');
+    if (!byText('.home-community h2', 'Built by the community') || $$('.home-community .card').length !== 3) throw new Error('community section');
+    return `${img.naturalWidth}px still, ${lines} parts lines`;
+  } finally { HTMLCanvasElement.prototype.getContext = real; }
 });
 await step('signup -> empty dashboard', async () => {
   await go('/signup');
