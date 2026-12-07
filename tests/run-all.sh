@@ -15,10 +15,19 @@ SUITES="run::T e2e:E2E:E functions:F:F schema:S:S cloud:C:C a11y-all:A11Y:A"
 fail=0
 for s in $SUITES; do
   IFS=: read -r page _ tag <<< "$s"
-  out=$("$BROWSER" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --user-data-dir="$PROFILE" \
-    --enable-logging=stderr --v=0 --virtual-time-budget=900000 --dump-dom "$BASE/tests/$page.html" 2>"$PROFILE/err.txt")
+  run_page() {
+    "$BROWSER" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --user-data-dir="$PROFILE" \
+      --enable-logging=stderr --v=0 --virtual-time-budget=900000 --dump-dom "$BASE/tests/$page.html" 2>"$PROFILE/err.txt"
+  }
+  out=$(run_page)
   title=$(echo "$out" | grep -oE '<title>[^<]*' | sed 's/<title>//')
-  printf '%-10s %s\n' "$page" "$title"
+  note=''
+  # Headless Edge sometimes hands back the page before the suite finished (no "n/m" in the
+  # title, no failures logged). Run it once more and say so, rather than hide it.
+  if ! echo "$title" | grep -qE '[0-9]+/[0-9]+$'; then
+    out=$(run_page); title=$(echo "$out" | grep -oE '<title>[^<]*' | sed 's/<title>//'); note='  (retried: first run returned no result)'
+  fi
+  printf '%-10s %s%s\n' "$page" "$title" "$note"
   grep -oE "\[$tag\] FAIL[^\"]*" "$PROFILE/err.txt" | sed 's/^/   /' | sort -u
   # pass if the title is "<prefix> n/n" with equal counts
   if ! echo "$title" | grep -qE '([0-9]+)/\1$'; then fail=1; fi

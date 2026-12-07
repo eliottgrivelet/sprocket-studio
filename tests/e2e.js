@@ -46,6 +46,7 @@ await step('landing renders + community seeded', async () => {
 await step('signup -> empty dashboard', async () => {
   await go('/signup');
   const inputs = await until(() => ($$('.auth-card input').length === 4 ? $$('.auth-card input') : null));
+  if (/null|undefined|\[object /.test($('.auth-card').textContent)) throw new Error(`stray text on the sign-up sheet: ${$('.auth-card').textContent.slice(0, 160)}`);
   [['Ada Builder'], ['ada@example.com'], ['password123']].forEach(([v], i) => { inputs[i].value = v; });
   if ($('.auth-card form').checkValidity()) throw new Error('form submits without the age/terms box ticked');
   inputs[3].checked = true;

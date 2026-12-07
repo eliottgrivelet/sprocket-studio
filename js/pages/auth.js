@@ -89,8 +89,8 @@ export function signup({ app, query }) {
   const pw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true, minLength: 8 });
   const agree = h('label', { class: 'agree' }, h('input', { type: 'checkbox', required: true, name: 'agree' }),
     h('span', null, "I'm 13 or older and agree to the ", h('a', { href: '#/terms', target: '_blank' }, 'Terms'), ' and ', h('a', { href: '#/privacy', target: '_blank' }, 'Privacy policy'), '.'));
-  const card = h('div', { style: { display: 'contents' } });
-  card.append(
+  // h() skips null parts and flattens arrays (the native append would print "null")
+  const card = h('div', { style: { display: 'contents' } },
     h('h1', null, 'Start building'),
     h('p', { class: 'muted', style: { margin: 0 } }, auth.cloud ? 'Free. Your robots are saved to your account.' : 'Free. Your robots are stored in this browser.'),
     socialButtons(next),
