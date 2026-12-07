@@ -7,6 +7,9 @@ const media = window.matchMedia?.('(prefers-color-scheme: light)');
 
 export const getTheme = () => (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
 
+// Show a theme without saving it as the site choice (the editor workspace uses this).
+export function showTheme(t) { apply(t); }
+
 function apply(t) {
   if (getTheme() === t && document.documentElement.hasAttribute('data-theme')) return;
   document.documentElement.setAttribute('data-theme', t);
@@ -23,6 +26,7 @@ export const toggleTheme = () => setTheme(getTheme() === 'light' ? 'dark' : 'lig
 // Follow the device while the visitor hasn't picked one.
 media?.addEventListener?.('change', (e) => {
   let saved = null; try { saved = localStorage.getItem(KEY); } catch { /* ignore */ }
+  if (document.documentElement.hasAttribute('data-workspace')) return; // the editor has its own colours
   if (saved !== 'light' && saved !== 'dark') apply(e.matches ? 'light' : 'dark');
 });
 if (!document.documentElement.hasAttribute('data-theme')) apply(media?.matches ? 'light' : 'dark');

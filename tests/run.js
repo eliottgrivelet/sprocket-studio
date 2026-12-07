@@ -981,11 +981,12 @@ await test('contrast: every text/background token pair passes AA in both themes'
     return Object.fromEntries([...body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1], m[2]]));
   };
   const dark = block(':root'), light = { ...dark, ...block(':root[data-theme="light"]') };
+  const graphite = { ...dark, ...block(':root[data-workspace="graphite"]') }, black = { ...dark, ...block(':root[data-workspace="black"]') };
   const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   const AA = [['ink', 'paper'], ['ink', 'paper-2'], ['muted', 'paper'], ['muted', 'paper-2'], ['tape-ink', 'tape'], ['mat-text', 'mat'], ['wire', 'paper'], ['ok', 'paper'], ['link', 'paper']];
   const failures = [];
-  for (const [name, t] of [['dark', dark], ['light', light]]) {
+  for (const [name, t] of [['dark', dark], ['light', light], ['graphite', graphite], ['black', black]]) {
     for (const [fg, bg] of AA) {
       if (!t[fg] || !t[bg]) { failures.push(`${name} missing --${!t[fg] ? fg : bg}`); continue; }
       const r = ratio(t[fg], t[bg]); if (r < 4.5) failures.push(`${name} ${fg}/${bg} ${r.toFixed(2)}`);
@@ -998,7 +999,7 @@ await test('contrast: every text/background token pair passes AA in both themes'
     }
   }
   eq(failures, []);
-  return '9 text pairs, tape on mat and the focus ring, light and dark';
+  return '9 text pairs, tape on mat and the focus ring: light, dark, and the graphite and black workspaces';
 });
 
 await test('migrate: old weapon parts become boxes', async () => {
@@ -1162,6 +1163,38 @@ await test('webgl: closing a 3D view, or probing for WebGL, frees its context', 
   HTMLCanvasElement.prototype.getContext = function (...a) { const c = real.apply(this, a); if (c && /webgl/.test(a[0])) made.push(c); return c; };
   try { eq(webglWorks(), true); } finally { HTMLCanvasElement.prototype.getContext = real; }
   eq(made.map((c) => c.isContextLost()), made.map(() => true), 'probe contexts');
+});
+
+await test('editor workspace colours: dark graphite by default, remembered, site theme restored on leaving', async () => {
+  const ws = await import('../js/ui/workspace.js');
+  const root = document.documentElement, before = root.getAttribute('data-theme');
+  const saved = localStorage.getItem('sprocket.workspace');
+  try {
+    localStorage.removeItem('sprocket.workspace');
+    root.setAttribute('data-theme', 'light'); // site is light
+    eq(ws.getWorkspace(), 'graphite');
+    let events = 0; const on = () => events++; window.addEventListener('themechange', on);
+    const leave = ws.enterWorkspace();
+    eq([root.dataset.workspace, root.getAttribute('data-theme')], ['graphite', 'dark'], 'editor defaults to dark graphite');
+    const sheet = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '../css/app.css' });
+    await new Promise((r) => { sheet.onload = sheet.onerror = r; document.head.append(sheet); });
+    const bg = getComputedStyle(root).getPropertyValue('--scene-bg').trim();
+    sheet.remove();
+    eq(bg, '#1c1e21', 'graphite 3D background');
+    ws.setWorkspace('light');
+    eq([root.dataset.workspace, root.getAttribute('data-theme'), localStorage.getItem('sprocket.workspace')], ['light', 'light', 'light']);
+    ws.setWorkspace('black');
+    eq(root.getAttribute('data-theme'), 'dark');
+    leave();
+    window.removeEventListener('themechange', on);
+    eq([root.hasAttribute('data-workspace'), root.getAttribute('data-theme')], [false, 'light'], 'site theme back after leaving');
+    if (events < 3) throw new Error(`3D views and Blockly not told to recolour (${events} themechange events)`);
+    eq(Object.keys(ws.WORKSPACES), ['graphite', 'black', 'light', 'green']);
+    eq(ws.getWorkspace(), 'black', 'choice remembered');
+  } finally {
+    if (saved == null) localStorage.removeItem('sprocket.workspace'); else localStorage.setItem('sprocket.workspace', saved);
+    root.removeAttribute('data-workspace'); if (before) root.setAttribute('data-theme', before);
+  }
 });
 
 await test('home page asks for 3 community robots, not the whole list', async () => {
