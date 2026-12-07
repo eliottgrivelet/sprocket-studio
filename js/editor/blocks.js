@@ -3,7 +3,7 @@
 // exactly like the original's "Block Coding" / "C++ Coding" split.
 
 import { CATALOG } from './catalog.js';
-import { boardOf } from './electronics.js';
+import { boardOf, drivesOf } from './electronics.js';
 import { getTheme } from '../ui/theme.js';
 
 const BASE = new URL('../../vendor/blockly/', import.meta.url).href; // Blockly 11.2.1, vendored
@@ -41,6 +41,21 @@ const readings = () => {
   }
   return out.length ? out : [['(add one first)', '']];
 };
+
+// Library-backed sensors: what each one can report (the "reading" block's choices)
+const MEASURES = {
+  vl53l0x: [['distance (cm)', 'cm']], sharp_ir: [['distance (cm)', 'cm']], tf_luna: [['distance (cm)', 'cm']], hx711: [['weight (g)', 'g']],
+  tcs34725: [['red', 'red'], ['green', 'green'], ['blue', 'blue'], ['brightness', 'clear']],
+  neo6m: [['metres north of start', 'north'], ['metres east of start', 'east'], ['satellites', 'sats'], ['speed (km/h)', 'kmh']],
+  qmc5883l: [['heading (°)', 'heading']], bmp280: [['pressure (Pa)', 'pressure'], ['altitude (m)', 'altitude'], ['temperature (°C)', 'temp']],
+  dht22: [['temperature (°C)', 'temp'], ['humidity (%)', 'humidity']],
+};
+const measures = () => {
+  const out = [];
+  for (const o of ctx.content?.objects || []) for (const [l, k] of MEASURES[o.type] || []) out.push([`${o.name} ${l}`, `${o.id}|${k}`]);
+  return out.length ? out : [['(add a sensor first)', '']];
+};
+const san = (id) => id.replace(/[^A-Za-z0-9_]/g, '_');
 
 const COLORS = { robot: 168, sensors: 200, sound: 290, pins: 230, time: 40, serial: 330 };
 
@@ -164,6 +179,22 @@ function defineBlocks(B) {
     this.setOutput(true, 'Number'); this.setColour(COLORS.sensors);
     this.setTooltip('0 to 1023 on the Uno (0 to 4095 on ESP32). A joystick reads about 512 in the middle.');
   });
+  def('sensor_measure', function () {
+    this.appendDummyInput().appendField(new B.FieldDropdown(measures), 'C');
+    this.setOutput(true, 'Number'); this.setColour(COLORS.sensors);
+    this.setTooltip('Distance sensors, scale, colour sensor, GPS, compass, barometer and DHT22: pick the part and what it measures.');
+  });
+  def('lcd_show', function () {
+    this.appendValueInput('V').appendField('show on').appendField(new B.FieldDropdown(comps(['lcd1602'])), 'C')
+      .appendField('line').appendField(new B.FieldDropdown([['1', '0'], ['2', '1']]), 'ROW');
+    this.setInputsInline(true); this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.sensors);
+    this.setTooltip('Clears that line of the 16x2 LCD and writes text or a number on it.');
+  });
+  def('digits_show', function () {
+    this.appendValueInput('V').setCheck('Number').appendField('show number on').appendField(new B.FieldDropdown(comps(['tm1637'])), 'C');
+    this.setInputsInline(true); this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(COLORS.sensors);
+    this.setTooltip('Whole numbers from -999 to 9999 on the TM1637 4-digit display.');
+  });
   def('line_eye', function () {
     this.appendDummyInput().appendField('eye').appendField(new B.FieldDropdown([1, 2, 3, 4, 5].map((n) => [`${n}`, `S${n}`])), 'E')
       .appendField('of').appendField(new B.FieldDropdown(comps(['line_array'])), 'C').appendField('sees the line');
@@ -252,9 +283,11 @@ const TOOLBOX = {
     ] },
     { kind: 'category', name: 'Sensors', colour: '200', contents: [
       { kind: 'block', type: 'sensor_distance' }, { kind: 'block', type: 'sensor_line' }, { kind: 'block', type: 'button_pressed' },
-      { kind: 'block', type: 'part_triggered' }, { kind: 'block', type: 'part_reading' }, { kind: 'block', type: 'line_eye' },
+      { kind: 'block', type: 'part_triggered' }, { kind: 'block', type: 'part_reading' }, { kind: 'block', type: 'sensor_measure' }, { kind: 'block', type: 'line_eye' },
       { kind: 'block', type: 'pot_value' }, { kind: 'block', type: 'encoder_count' }, { kind: 'block', type: 'encoder_reset' }, { kind: 'block', type: 'imu_value' }, { kind: 'block', type: 'ir_pressed' },
       { kind: 'block', type: 'oled_line', inputs: { V: { shadow: { type: 'text', fields: { TEXT: 'Hello' } } } } },
+      { kind: 'block', type: 'lcd_show', inputs: { V: { shadow: { type: 'text', fields: { TEXT: 'Hello' } } } } },
+      { kind: 'block', type: 'digits_show', inputs: { V: { shadow: { type: 'math_number', fields: { NUM: 1234 } } } } },
     ] },
     { kind: 'category', name: 'Sound', colour: '290', contents: [
       { kind: 'block', type: 'buzzer_tone', inputs: { F: { shadow: { type: 'math_number', fields: { NUM: 440 } } } } },
@@ -316,9 +349,7 @@ function makeGenerator(B) {
   const driverOf = (id) => {
     for (const o of ctx.content?.objects || []) {
       if (!CATALOG[o.type]?.driver) continue;
-      if (o.props?.motor === id) return { drv: o, ch: '' };
-      if (o.props?.motorA === id) return { drv: o, ch: 'A' };
-      if (o.props?.motorB === id) return { drv: o, ch: 'B' };
+      for (const [key, m] of drivesOf(o)) if (m === id) return { drv: o, ch: key === 'motor' ? '' : key === 'motorA' ? 'A' : key === 'motorB' ? 'B' : +key.slice(2) }; // PCA9685: ch0..ch15
     }
     return null;
   };
@@ -350,7 +381,10 @@ function makeGenerator(B) {
     return (ctx.content?.objects || []).filter((o) => CATALOG[o.type]?.motor?.kind === 'dc')
       .map((o) => `setMotor(${pinOf(o.id, 'IN1') ?? -1}, ${pinOf(o.id, 'IN2') ?? -1}, 0);\n`).join('');
   };
-  F.servo_write = (b) => { const id = b.getFieldValue('C'); g.servos.add(id); need(id, 'SIG', b); return `${servoVar(id)}.write(${val(b, 'ANGLE')});\n`; };
+  F.servo_write = (b) => {
+    const id = b.getFieldValue('C'), d = driverOf(id);
+    if (d && CATALOG[d.drv.type].driver === 'pca9685') return `${pcaVar(d.drv)}.writeMicroseconds(${d.ch}, map(constrain(${val(b, 'ANGLE')}, 0, 180), 0, 180, 544, 2400));\n`; // same pulse widths as the Servo library
+    g.servos.add(id); need(id, 'SIG', b); return `${servoVar(id)}.write(${val(b, 'ANGLE')});\n`; };
   F.stepper_step = (b) => {
     const id = b.getFieldValue('C'); g.steppers.add(id);
     for (const n of ['IN1', 'IN2', 'IN3', 'IN4']) need(id, n, b);
@@ -380,6 +414,82 @@ function makeGenerator(B) {
     return [`(digitalRead(${need(id, pin, b)}) == ${lvl})`, O.ATOMIC];
   };
   F.part_reading = (b) => { const [id, pin] = String(b.getFieldValue('C')).split('|'); return [`analogRead(${need(id, pin || 'SIG', b)})`, O.ATOMIC]; };
+  // library parts: each adds its #includes, object and setup lines once (see generate)
+  const lib = (key, { inc = [], glob = [], setup = [] }) => { if (!g.libs.has(key)) g.libs.set(key, { inc, glob, setup }); };
+  const objOf = (id) => ctx.content?.objects.find((o) => o.id === id);
+  const pcaVar = (drv) => {
+    const v = `pwm_${san(drv.id)}`;
+    need(drv.id, 'SDA', { getField: () => ({ getText: () => drv.name }) });
+    lib(v, { inc: ['#include <Wire.h>', '#include <Adafruit_PWMServoDriver.h>'], glob: [`Adafruit_PWMServoDriver ${v} = Adafruit_PWMServoDriver(0x40);`], setup: [`${v}.begin();`, `${v}.setPWMFreq(50); // servos want 50 pulses a second`] });
+    return v;
+  };
+  F.sensor_measure = (b) => {
+    const [id, what] = String(b.getFieldValue('C')).split('|'), o = objOf(id);
+    if (!o) { g.missing.add('a sensor'); return ['0', O.ATOMIC]; }
+    const n = san(id), c = ctx.content?.electronics?.connections?.[id] || {};
+    const i2c = () => need(id, 'SDA', b);
+    switch (o.type) {
+      case 'vl53l0x': i2c();
+        lib(`tof_${n}`, { inc: ['#include <Wire.h>', '#include <VL53L0X.h>'], glob: [`VL53L0X tof_${n};`], setup: ['Wire.begin();', `tof_${n}.setTimeout(500);`, `tof_${n}.init();`] });
+        return [`(tof_${n}.readRangeSingleMillimeters() / 10)`, O.ATOMIC];
+      case 'sharp_ir':
+        lib('sharpCm', { glob: ['', '// Sharp IR: volts to centimetres (good from 10 to 80 cm)', 'float sharpCm(int pin) {', '  float v = analogRead(pin) * 5.0 / 1023.0;', '  return v > 0.35 ? 29.988 * pow(v, -1.173) : 80;', '}'] });
+        return [`sharpCm(${need(id, 'OUT', b)})`, O.ATOMIC];
+      case 'tf_luna':
+        lib(`lidar_${n}`, { inc: ['#include <SoftwareSerial.h>'], glob: [`SoftwareSerial lidar_${n}(${need(id, 'TX', b)}, ${c.RX ?? -1});`, `int lidar_${n}_cm = 0;`, '',
+          `// TF-Luna frames: 0x59 0x59, distance low, high, then 5 more bytes`, `int lidar_${n}_read() {`, `  while (lidar_${n}.available() >= 9) {`,
+          `    if (lidar_${n}.read() != 0x59 || lidar_${n}.peek() != 0x59) continue;`, `    lidar_${n}.read();`, `    int lo = lidar_${n}.read(), hi = lidar_${n}.read();`,
+          `    for (int i = 0; i < 5; i++) lidar_${n}.read();`, `    lidar_${n}_cm = lo + hi * 256;`, '  }', `  return lidar_${n}_cm;`, '}'], setup: [`lidar_${n}.begin(115200);`] });
+        return [`lidar_${n}_read()`, O.ATOMIC];
+      case 'hx711': {
+        const cell = objOf(o.props?.cell), kg = parseFloat(cell?.params?.size) || 1;
+        if (!cell) g.missing.add(`${o.name} (choose its load cell)`);
+        lib(`scale_${n}`, { inc: ['#include <HX711.h>'], glob: [`HX711 scale_${n};`], setup: [`scale_${n}.begin(${need(id, 'DT', b)}, ${need(id, 'SCK', b)});`, `scale_${n}.set_scale(${420 / kg}); // counts per gram for the ${kg} kg cell`, `scale_${n}.tare(); // zero with nothing on it`] });
+        return [`scale_${n}.get_units(1)`, O.ATOMIC];
+      }
+      case 'tcs34725': i2c();
+        lib(`tcs_${n}`, { inc: ['#include <Wire.h>', '#include <Adafruit_TCS34725.h>'], glob: [`Adafruit_TCS34725 tcs_${n} = Adafruit_TCS34725(TCS34725_INTEGRATIONTIME_50MS, TCS34725_GAIN_4X);`, '',
+          `// 0 red, 1 green, 2 blue, 3 clear`, `int tcs_${n}_read(int ch) {`, '  uint16_t r, g, b, c;', `  tcs_${n}.getRawData(&r, &g, &b, &c);`, '  return ch == 0 ? r : ch == 1 ? g : ch == 2 ? b : c;', '}'], setup: [`tcs_${n}.begin();`] });
+        return [`tcs_${n}_read(${['red', 'green', 'blue', 'clear'].indexOf(what)})`, O.ATOMIC];
+      case 'neo6m':
+        lib(`gps_${n}`, { inc: ['#include <TinyGPSPlus.h>', '#include <SoftwareSerial.h>'], glob: [`TinyGPSPlus gps_${n};`, `SoftwareSerial gps_${n}_serial(${need(id, 'TX', b)}, ${c.RX ?? -1});`,
+          `double gps_${n}_lat0 = 0, gps_${n}_lng0 = 0;`, `bool gps_${n}_home = false;`, '', '// read what the GPS sent; the first fix is the start point',
+          `void gps_${n}_feed() {`, `  while (gps_${n}_serial.available()) gps_${n}.encode(gps_${n}_serial.read());`,
+          `  if (!gps_${n}_home && gps_${n}.location.isValid()) { gps_${n}_home = true; gps_${n}_lat0 = gps_${n}.location.lat(); gps_${n}_lng0 = gps_${n}.location.lng(); }`, '}',
+          `float gps_${n}_north() { gps_${n}_feed(); return gps_${n}_home ? (gps_${n}.location.lat() - gps_${n}_lat0) * 111320.0 : 0; }`,
+          `float gps_${n}_east() { gps_${n}_feed(); return gps_${n}_home ? (gps_${n}.location.lng() - gps_${n}_lng0) * 111320.0 * cos(radians(gps_${n}_lat0)) : 0; }`],
+          setup: [`gps_${n}_serial.begin(9600);`] });
+        if (what === 'north' || what === 'east') return [`gps_${n}_${what}()`, O.ATOMIC];
+        return [`(gps_${n}_feed(), ${what === 'sats' ? `gps_${n}.satellites.value()` : `gps_${n}.speed.kmph()`})`, O.ATOMIC];
+      case 'qmc5883l': i2c();
+        lib(`compass_${n}`, { inc: ['#include <QMC5883LCompass.h>'], glob: [`QMC5883LCompass compass_${n};`, `int compass_${n}_heading() { compass_${n}.read(); return compass_${n}.getAzimuth(); }`], setup: [`compass_${n}.init();`] });
+        return [`compass_${n}_heading()`, O.ATOMIC];
+      case 'bmp280': i2c();
+        lib(`bmp_${n}`, { inc: ['#include <Adafruit_BMP280.h>'], glob: [`Adafruit_BMP280 bmp_${n};`], setup: [`bmp_${n}.begin(${o.props?.addr || '0x76'});`] });
+        return [`bmp_${n}.${{ pressure: 'readPressure()', altitude: 'readAltitude(1013.25)', temp: 'readTemperature()' }[what]}`, O.ATOMIC];
+      case 'dht22':
+        lib(`dht_${n}`, { inc: ['#include <DHT.h>'], glob: [`DHT dht_${n}(${need(id, 'DATA', b)}, DHT22);`], setup: [`dht_${n}.begin();`] });
+        return [`dht_${n}.${what === 'temp' ? 'readTemperature()' : 'readHumidity()'}`, O.ATOMIC];
+    }
+    return ['0', O.ATOMIC];
+  };
+  F.lcd_show = (b) => {
+    const id = b.getFieldValue('C'), o = objOf(id);
+    if (!o) { g.missing.add('an LCD'); return ''; }
+    const v = `lcd_${san(id)}`, r = b.getFieldValue('ROW');
+    need(id, 'SDA', b);
+    lib(v, { inc: ['#include <Wire.h>', '#include <LiquidCrystal_I2C.h>'], glob: [`LiquidCrystal_I2C ${v}(${o.props?.addr || '0x27'}, 16, 2);`], setup: [`${v}.init();`, `${v}.backlight();`] });
+    // value first, then spaces to wipe what was there: they run on into the line's hidden
+    // 40-character memory, not onto line 2, and the line never flickers blank
+    return `${v}.setCursor(0, ${r});\n${v}.print(${val(b, 'V', O.NONE, '""')});\n${v}.print("                ");\n`;
+  };
+  F.digits_show = (b) => {
+    const id = b.getFieldValue('C');
+    if (!objOf(id)) { g.missing.add('a 4-digit display'); return ''; }
+    const v = `digits_${san(id)}`;
+    lib(v, { inc: ['#include <TM1637Display.h>'], glob: [`TM1637Display ${v}(${need(id, 'CLK', b)}, ${need(id, 'DIO', b)});`], setup: [`${v}.setBrightness(7);`] });
+    return `${v}.showNumberDec(${val(b, 'V')});\n`;
+  };
   F.line_eye = (b) => [`(digitalRead(${need(b.getFieldValue('C'), b.getFieldValue('E'), b)}) == HIGH)`, O.ATOMIC];
   F.part_power = (b) => { const id = b.getFieldValue('C'), t = ctx.content?.objects.find((o) => o.id === id)?.type; return `digitalWrite(${need(id, POWERED[t] || 'SIG', b)}, ${b.getFieldValue('S')});\n`; };
   F.rgb_set = (b) => { const id = b.getFieldValue('C'); return ['R', 'G', 'B'].map((n) => `analogWrite(${need(id, n, b)}, ${val(b, n)});\n`).join(''); };
@@ -446,7 +556,7 @@ const stripVar = (id) => 'strip_' + id.replace(/[^A-Za-z0-9_]/g, '_');
 
 export function generate(B, gen, ws, content) {
   ctx.content = content;
-  Object.assign(gen, { uses: new Set(), servos: new Set(), escs: new Set(), stbys: new Set(), steppers: new Set(), encoders: new Set(), strips: new Set(), vars: new Set(), missing: new Set(), setupCode: '', loopCode: '' });
+  Object.assign(gen, { uses: new Set(), libs: new Map(), servos: new Set(), escs: new Set(), stbys: new Set(), steppers: new Set(), encoders: new Set(), strips: new Set(), vars: new Set(), missing: new Set(), setupCode: '', loopCode: '' });
   gen.init?.(ws);
   for (const top of ws.getTopBlocks(true)) if (top.type === 'arduino_program') gen.blockToCode(top);
   const conns = content.electronics?.connections || {};
@@ -458,6 +568,7 @@ export function generate(B, gen, ws, content) {
   if (gen.strips.size) out.push('#include <Adafruit_NeoPixel.h>');
   if (gen.uses.has('imu')) out.push('#include <Adafruit_MPU6050.h>');
   if (gen.uses.has('ir')) out.push('#include <IRremote.hpp>');
+  for (const i of new Set([...gen.libs.values()].flatMap((l) => l.inc))) out.push(i);
   out.push('');
   for (const id of gen.servos) out.push(`Servo ${servoVar(id)};`);
   for (const id of gen.steppers) {
@@ -483,6 +594,7 @@ export function generate(B, gen, ws, content) {
     const c = conns[id] || {};
     out.push(`volatile long ${encVar(id)} = 0;`, `void ${encVar(id)}_pulse() {`, `  if (digitalRead(${c.B ?? -1}) == HIGH) ${encVar(id)}--;`, `  else ${encVar(id)}++;`, '}');
   }
+  for (const l of gen.libs.values()) out.push(...l.glob);
   if (gen.uses.has('motor')) out.push('', 'void setMotor(int in1, int in2, int speed) {', '  speed = constrain(speed, -255, 255);',
     '  if (in1 < 0 || in2 < 0) return;', '  if (speed >= 0) { analogWrite(in1, speed); analogWrite(in2, 0); }',
     '  else { analogWrite(in1, 0); analogWrite(in2, -speed); }', '}');
@@ -508,6 +620,7 @@ export function generate(B, gen, ws, content) {
   for (const id of gen.strips) out.push(`  ${stripVar(id)}.begin();`, `  ${stripVar(id)}.show();`);
   if (gen.uses.has('imu')) out.push('  mpu.begin();');
   if (gen.uses.has('ir')) { const rx = objs.find((o) => o.type === 'ir_receiver'); out.push(`  IrReceiver.begin(${conns[rx?.id]?.OUT ?? -1});`); if (!rx) gen.missing.add('IR receiver'); }
+  for (const s of new Set([...gen.libs.values()].flatMap((l) => l.setup))) out.push(`  ${s}`);
   out.push(gen.setupCode.replace(/\n$/, ''), '}', '', 'void loop() {', gen.loopCode.replace(/\n$/, ''), '}', '');
   return { code: out.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n'), missing: [...gen.missing], board: boardOf(content) };
 }

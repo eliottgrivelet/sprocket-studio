@@ -60,6 +60,9 @@ function localGeometry(group) {
   return { box, pts: new Float32Array(pts) };
 }
 
+// how far the ranging parts reach (m)
+const RANGE_MAX = { vl53l0x: 2.5, tf_luna: 8, sharp_ir: 1.5 };
+
 export class Simulation {
   constructor({ content, view, world = 'earth', terrain = 'flat', onSerial, onError }) {
     this.content = content;
@@ -441,6 +444,7 @@ export class Simulation {
       potValue: (o) => this.potValue(o),
       imu: (o) => this.imuState?.get(o.id),
       simInput: (o, pin) => this.simInput(o, pin),
+      measure: (o, what) => this.measure(o, what),
     };
     this.hw = new Hardware(this.content, sensors, { serial: (t) => this.onSerial(t), millis: () => this.time * 1000 });
     this.sketch = null;
@@ -504,7 +508,13 @@ export class Simulation {
     this.world.contactPairsWith(col, (other) => {
       this.world.contactPair(col, other, (m) => { for (let i = 0; i < m.numContacts(); i++) impulse += m.contactImpulse(i); });
     });
-    return impulse / this.world.timestep;
+    return this.impulseToForce(impulse);
+  }
+  // Rapier's summed contact impulse over a step comes out (1 + 1/N) times the true one with N solver
+  // iterations (measured: 2x at 1, 1.25x at 4, 1.125x at 8, for any mass), so scale it back.
+  impulseToForce(impulse) {
+    const n = this.world.numSolverIterations;
+    return (impulse / this.world.timestep) * (n / (n + 1));
   }
 
   // Library parts with sim.in: 0..1 (digital pins read HIGH at 0.5 and above)
@@ -558,6 +568,10 @@ export class Simulation {
         return ((pin === 'VRX' ? s.x : s.y) + 1) / 2;
       }
       case 'knob': return pin === 'SW' ? (held ? 0 : 1) : null;
+      case 'range': { // Sharp IR: output voltage falls with distance (10-80 cm), and rises again closer than 8 cm
+        const d = this.measure(o, 'range'), cm = d == null ? 150 : d * 100, curve = (x) => Math.pow(x / 29.988, -1 / 1.173);
+        return ((cm < 8 ? (curve(8) * cm) / 8 : curve(cm)) + (Math.random() - 0.5) * 0.01) / 5;
+      }
       default: return null;
     }
   }
@@ -597,6 +611,108 @@ export class Simulation {
       gyro: { x: -lw.x + n() * 0.05, y: lw.z + n() * 0.05, z: lw.y + n() * 0.05 },
       temp: 24.5 + Math.random() * 0.2,
     });
+  }
+
+  // What the library-backed parts sense (js/editor/libs.js asks through the Hardware).
+  // Ranging parts look along their +Z (the arrow on the board), like the ultrasonic.
+  measure(o, what) {
+    const p = this.parts.get(o.id);
+    if (!p) return null;
+    switch (what) {
+      case 'range': { // metres to the first thing ahead, null past the sensor's reach
+        const h = this.rayFromPart(o, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), RANGE_MAX[o.type] ?? 2);
+        return h ? h.dist : null;
+      }
+      case 'colour': { // linear RGB reflectance of what is just in front, lit by the sensor's own LED
+        const h = this.rayFromPart(o, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), 0.06);
+        if (!h) return null;
+        const id = this.colliderPart.get(h.collider.handle), ob = id && this.parts.get(id)?.obj;
+        let hex = '#9ca3af';
+        if (ob) hex = ob.color || CATALOG[ob.type]?.color || hex;
+        else if (h.collider.handle === this.groundHandle) hex = this.terrainName === 'line' && distToLine(h.point.x, h.point.z) < TRACK.width / 2 ? '#111111' : '#d6d3d1';
+        const c = new THREE.Color(hex), k = THREE.MathUtils.clamp((0.06 - h.dist) / 0.04, 0, 1); // fades from 2 cm to 6 cm away
+        return { r: c.r * k, g: c.g * k, b: c.b * k };
+      }
+      case 'heading': { // compass: which way the board's +Z points; north is -Z, east +X
+        const f = new THREE.Vector3(0, 0, 1).applyQuaternion(p.group.getWorldQuaternion(new THREE.Quaternion()));
+        return (THREE.MathUtils.radToDeg(Math.atan2(f.x, -f.z)) + 360) % 360;
+      }
+      case 'air': { // barometer: standard atmosphere at the part's height
+        const y = p.group.getWorldPosition(new THREE.Vector3()).y;
+        return { p: 101325 * Math.pow(1 - 2.25577e-5 * y, 5.25588), t: 22.5 };
+      }
+      case 'room': return { t: 22.5, rh: 45 };
+      case 'gps': {
+        const w = p.group.getWorldPosition(new THREE.Vector3()), v = p.body.linvel(), speed = Math.hypot(v.x, v.z);
+        return { x: w.x, y: w.y, z: w.z, speed, course: speed > 0.05 ? (THREE.MathUtils.radToDeg(Math.atan2(v.x, -v.z)) + 360) % 360 : 0 };
+      }
+      case 'load': { // grams pressing down on a load cell: contact force from things above it
+        const col = this.partCollider?.get(o.id);
+        if (!col) return 0;
+        const y = col.translation().y;
+        let impulse = 0;
+        this.world.contactPairsWith(col, (other) => {
+          if (other.translation().y <= y) return;
+          this.world.contactPair(col, other, (m) => { for (let i = 0; i < m.numContacts(); i++) impulse += m.contactImpulse(i); });
+        });
+        return (this.impulseToForce(impulse) / WORLDS[this.worldName].g) * 1000;
+      }
+    }
+    return null;
+  }
+
+  // a canvas painted onto the part's 'screen' mesh (LCD, 4-digit display)
+  screenCanvas(p, w, h) {
+    if (p.screen) return p.screen;
+    const mesh = p.group.getObjectByName('screen');
+    if (!mesh) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    mesh.material.dispose();
+    mesh.material = new THREE.MeshBasicMaterial({ map: tex });
+    return (p.screen = { ctx: canvas.getContext('2d'), tex, ver: -1 });
+  }
+  // 16x2 LCD: white characters on the blue backlight, each in its 5x8 dot cell
+  paintLcd(p) {
+    const st = this.hw.lcds.get(p.obj.id), s = st && this.screenCanvas(p, 320, 72);
+    if (!s || s.ver === st.version) return;
+    s.ver = st.version; p.lcd = st;
+    const { ctx } = s, lit = st.backlight;
+    ctx.fillStyle = lit ? '#1d4ed8' : '#0b1736'; ctx.fillRect(0, 0, 320, 72);
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 16; c++) {
+      const x = c * 20 + 1, y = r * 36 + 2;
+      ctx.fillStyle = lit ? '#2b5ce6' : '#0f1d40'; ctx.fillRect(x, y, 18, 32);
+      if (!st.on) continue;
+      const code = st.ddram[r * 40 + ((c + st.shift) % 40)];
+      ctx.fillStyle = lit ? '#f8fafc' : '#3b4a6b';
+      if (code < 8) { // custom character from createChar: 5x8 dots
+        st.glyphs[code].forEach((row, j) => { for (let i = 0; i < 5; i++) if (row & (16 >> i)) ctx.fillRect(x + 1 + i * 3.3, y + j * 4, 3, 3.5); });
+      } else if (code !== 32) {
+        ctx.font = 'bold 26px ui-monospace, Consolas, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String.fromCharCode(code), x + 9, y + 17);
+      }
+    }
+    s.tex.needsUpdate = true;
+  }
+  // TM1637: four red seven-segment digits and the colon
+  paintDigits(p) {
+    const st = this.hw.tm1637s.get(p.obj.id), s = st && this.screenCanvas(p, 240, 112);
+    if (!s || s.ver === st.version) return;
+    s.ver = st.version; p.digits = st;
+    const { ctx } = s, k = st.lit?.on ? 0.35 + (0.65 * st.lit.level) / 7 : 0;
+    ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, 240, 112);
+    const on = `rgba(255, 59, 48, ${k})`, off = '#2a0d0b';
+    // segment rectangles a..g in a 40x80 digit box
+    const SEG = [[6, 0, 28, 7], [33, 5, 7, 33], [33, 42, 7, 33], [6, 73, 28, 7], [0, 42, 7, 33], [0, 5, 7, 33], [6, 37, 28, 7]];
+    st.segs.forEach((v, i) => {
+      const x0 = 14 + i * 52 + (i >= 2 ? 14 : 0), y0 = 16;
+      SEG.forEach(([x, y, w, h], b) => { ctx.fillStyle = v & (1 << b) ? on : off; ctx.fillRect(x0 + x, y0 + y, w, h); });
+    });
+    ctx.fillStyle = st.colon ? on : off;
+    for (const y of [40, 72]) ctx.fillRect(117, y, 7, 7);
+    s.tex.needsUpdate = true;
   }
 
   // OLED: copy the module's visible framebuffer onto the panel when display() changed it
@@ -701,6 +817,8 @@ export class Simulation {
         const knob = p.group.getObjectByName('knob');
         if (knob) knob.rotation.y = -((this.potValue(p.obj) / 100) - 0.5) * THREE.MathUtils.degToRad(270);
       } else if (t === 'oled') this.paintOled(p);
+      else if (t === 'lcd1602') this.paintLcd(p);
+      else if (t === 'tm1637') this.paintDigits(p);
       else if (t === 'imu') this.updateImu(p, dt);
       else if (t === 'neopixel') {
         const cols = hw.pixels.get(hw.pinOf(p.obj, 'DIN'));

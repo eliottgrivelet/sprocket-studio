@@ -32,6 +32,7 @@ export const ELEC_BUILDERS = {
     const top = (w, h, d, col, px = 0, pz = 0, m) => out.push(M(box(mmv(w), mmv(h), mmv(d)), m || mat(col), [mmv(px), t + mmv(h) / 2, mmv(pz)]));
     if (p.chip) top(p.chip, 1.2, p.chip, '#111827');
     if (p.screen) top(p.screen[0], 1.5, p.screen[1], '#0b1220', p.screenAt?.[0] || 0, p.screenAt?.[1] || 0, mat('#0b1220', { roughness: 0.2 }));
+    if (p.screen) out.at(-1).name = 'screen'; // Test paints LCD and digit displays onto it
     if (p.header) top(2.5 * p.header, 2.5, 2.5, '#18181b', 0, (p.z || 25) / 2 - 2);
     if (p.terminal) top(5 * p.terminal, 10, 7, '#2563eb', -(p.x || 40) / 2 + 2.5 * p.terminal + 1, 0);
     if (p.usb) top(8, 3, 6, '#a1a1aa', -(p.x || 40) / 2 + 3, 0, metal('#a1a1aa'));

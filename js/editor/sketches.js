@@ -499,4 +499,258 @@ void loop() {
   delay(1000);
 }
 ` },
+  tof: { label: 'Laser distance (VL53L0X)', code: `// VL53L0X laser distance sensor on I2C (SDA A4, SCL A5). Point its arrow at something.
+#include <Wire.h>
+#include <VL53L0X.h>
+
+VL53L0X sensor;
+
+void setup() {
+  Serial.begin(9600);
+  Wire.begin();
+  sensor.setTimeout(500);
+  if (!sensor.init()) {
+    Serial.println("VL53L0X not found: check SDA and SCL");
+    while (true) {}
+  }
+}
+
+void loop() {
+  int mm = sensor.readRangeSingleMillimeters();   // takes 33 ms
+  if (sensor.timeoutOccurred()) Serial.println("timeout");
+  else if (mm >= 8190) Serial.println("nothing in range");
+  else { Serial.print(mm); Serial.println(" mm"); }
+  delay(100);
+}
+` },
+  sharp: { label: 'Infrared distance (Sharp)', code: `// Sharp GP2Y0A21 infrared distance sensor: OUT -> A0.
+void setup() {
+  Serial.begin(9600);
+}
+
+void loop() {
+  float volts = analogRead(A0) * 5.0 / 1023.0;
+  float cm = 29.988 * pow(volts, -1.173);   // the datasheet curve, good from 10 to 80 cm
+  Serial.print(volts, 2);
+  Serial.print(" V -> ");
+  if (cm > 80) Serial.println("far away");
+  else { Serial.print(cm, 1); Serial.println(" cm"); }
+  delay(200);
+}
+` },
+  lidar: { label: 'LiDAR distance (TF-Luna)', code: `// TF-Luna LiDAR: its TX -> pin 10, its RX -> pin 11.
+// 100 times a second it sends 9 bytes at 115200 baud: 0x59 0x59, distance, strength, temperature, checksum.
+#include <SoftwareSerial.h>
+
+SoftwareSerial lidar(10, 11);   // RX, TX
+int cm = -1, strength = 0;
+
+void setup() {
+  Serial.begin(9600);
+  lidar.begin(115200);
+}
+
+void loop() {
+  while (lidar.available() >= 9) {
+    if (lidar.read() != 0x59 || lidar.peek() != 0x59) continue;   // find the start of a frame
+    lidar.read();
+    int b[7];
+    int sum = 0x59 + 0x59;
+    for (int i = 0; i < 7; i++) { b[i] = lidar.read(); if (i < 6) sum += b[i]; }
+    if ((sum & 0xFF) != b[6]) continue;                           // checksum wrong: skip it
+    cm = b[0] + b[1] * 256;
+    strength = b[2] + b[3] * 256;
+  }
+  if (cm == 0) Serial.println("nothing in range");
+  else if (cm > 0) { Serial.print(cm); Serial.print(" cm, strength "); Serial.println(strength); }
+  delay(100);
+}
+` },
+  scale: { label: 'Kitchen scale (HX711)', code: `// HX711 DT -> 2, SCK -> 3. In the HX711's Design panel, choose its load cell.
+#include <HX711.h>
+
+HX711 scale;
+
+void setup() {
+  Serial.begin(9600);
+  scale.begin(2, 3);
+  scale.set_scale(420.0);   // counts per gram: 420 for the 1 kg cell, 84 for 5 kg, 21 for 20 kg
+  scale.tare();             // zero it with nothing on top
+  Serial.println("Ready: put something on it");
+}
+
+void loop() {
+  Serial.print(scale.get_units(5), 0);   // average of 5 readings (half a second)
+  Serial.println(" g");
+}
+` },
+  colour: { label: 'Colour sensor (TCS34725)', code: `// TCS34725 on I2C (SDA A4, SCL A5). Hold its arrow 1 to 2 cm from a surface.
+#include <Wire.h>
+#include <Adafruit_TCS34725.h>
+
+Adafruit_TCS34725 tcs = Adafruit_TCS34725(TCS34725_INTEGRATIONTIME_50MS, TCS34725_GAIN_4X);
+
+void setup() {
+  Serial.begin(9600);
+  if (!tcs.begin()) {
+    Serial.println("TCS34725 not found");
+    while (true) {}
+  }
+}
+
+void loop() {
+  uint16_t r, g, b, c;
+  tcs.getRawData(&r, &g, &b, &c);
+  Serial.print("R "); Serial.print(r);
+  Serial.print("  G "); Serial.print(g);
+  Serial.print("  B "); Serial.print(b);
+  if (c < 300) Serial.println("  -> too dark to tell");
+  else if (r > g * 2 && r > b * 2) Serial.println("  -> red");
+  else if (g > r && g > b) Serial.println("  -> green");
+  else if (b > r * 2 && b > g) Serial.println("  -> blue");
+  else Serial.println("  -> something else");
+  delay(300);
+}
+` },
+  gps: { label: 'GPS position (NEO-6M)', code: `// NEO-6M GPS: its TX -> pin 4, its RX -> pin 3.
+// Prints where the robot is and how far it has gone. Test starts at Greenwich: -Z is north, +X east.
+#include <TinyGPSPlus.h>
+#include <SoftwareSerial.h>
+
+TinyGPSPlus gps;
+SoftwareSerial gpsSerial(4, 3);   // RX, TX
+double startLat, startLng;
+bool haveStart = false;
+
+void setup() {
+  Serial.begin(9600);
+  gpsSerial.begin(9600);
+}
+
+void loop() {
+  while (gpsSerial.available()) gps.encode(gpsSerial.read());   // keep feeding it: no long delays in loop()
+  if (gps.location.isUpdated()) {
+    double lat = gps.location.lat(), lng = gps.location.lng();
+    if (!haveStart) { startLat = lat; startLng = lng; haveStart = true; }
+    Serial.print(lat, 6);
+    Serial.print(", ");
+    Serial.print(lng, 6);
+    Serial.print("  satellites ");
+    Serial.print(gps.satellites.value());
+    Serial.print("  from start ");
+    Serial.print(TinyGPSPlus::distanceBetween(startLat, startLng, lat, lng), 2);
+    Serial.println(" m");
+  }
+}
+` },
+  compass: { label: 'Compass (QMC5883L)', code: `// QMC5883L compass on I2C (SDA A4, SCL A5). 0 degrees = the board's arrow points north (-Z).
+#include <QMC5883LCompass.h>
+
+QMC5883LCompass compass;
+
+String direction(int h) {
+  if (h < 23 || h >= 338) return "north";
+  if (h < 68) return "north-east";
+  if (h < 113) return "east";
+  if (h < 158) return "south-east";
+  if (h < 203) return "south";
+  if (h < 248) return "south-west";
+  if (h < 293) return "west";
+  return "north-west";
+}
+
+void setup() {
+  Serial.begin(9600);
+  compass.init();
+}
+
+void loop() {
+  compass.read();
+  int heading = compass.getAzimuth();
+  Serial.print(heading);
+  Serial.print(" degrees, facing ");
+  Serial.println(direction(heading));
+  delay(250);
+}
+` },
+  weather: { label: 'Weather station on an LCD', code: `// BMP280 and a 16x2 I2C LCD on SDA A4 / SCL A5; DHT22 DATA -> pin 7.
+#include <Wire.h>
+#include <Adafruit_BMP280.h>
+#include <DHT.h>
+#include <LiquidCrystal_I2C.h>
+
+Adafruit_BMP280 bmp;
+DHT dht(7, DHT22);
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+void setup() {
+  lcd.init();
+  lcd.backlight();
+  dht.begin();
+  if (!bmp.begin(0x76)) {   // most purple BMP280 boards answer at 0x76
+    lcd.print("No BMP280!");
+    while (true) {}
+  }
+}
+
+void loop() {
+  float t = dht.readTemperature();
+  float h = dht.readHumidity();
+  lcd.setCursor(0, 0);
+  if (isnan(t)) lcd.print("DHT22 not found ");
+  else {
+    lcd.print(t, 1);
+    lcd.print(" C  ");
+    lcd.print(h, 0);
+    lcd.print(" %     ");
+  }
+  lcd.setCursor(0, 1);
+  lcd.print(bmp.readPressure() / 100.0, 1);
+  lcd.print(" hPa      ");
+  delay(2000);   // the DHT22 only answers every 2 seconds
+}
+` },
+  stopwatch: { label: 'Stopwatch on a 4-digit display', code: `// TM1637 4-digit display: CLK -> 2, DIO -> 3. Counts minutes:seconds.
+#include <TM1637Display.h>
+
+TM1637Display display(2, 3);
+
+void setup() {
+  display.setBrightness(5);   // 0 (dim) to 7 (bright)
+}
+
+void loop() {
+  unsigned long s = millis() / 1000;
+  int shown = (s / 60) * 100 + s % 60;     // 1 min 5 s -> 105, shown as 01:05
+  bool colon = (millis() / 500) % 2 == 0;  // blink the colon
+  display.showNumberDecEx(shown, colon ? 0b01000000 : 0, true);
+  delay(100);
+}
+` },
+  servoboard: { label: 'Four servos on a PCA9685', code: `// PCA9685 on I2C (SDA A4, SCL A5). In its Design panel, choose a servo for channels 0 to 3.
+#include <Wire.h>
+#include <Adafruit_PWMServoDriver.h>
+
+Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver();   // address 0x40
+
+void setAngle(int channel, int angle) {
+  pwm.writeMicroseconds(channel, map(angle, 0, 180, 544, 2400));   // same pulses as the Servo library
+}
+
+void setup() {
+  pwm.begin();
+  pwm.setPWMFreq(50);   // servos want 50 pulses a second
+}
+
+void loop() {
+  for (int a = 0; a <= 180; a += 5) {
+    for (int ch = 0; ch < 4; ch++) setAngle(ch, ch % 2 == 0 ? a : 180 - a);
+    delay(30);
+  }
+  for (int a = 180; a >= 0; a -= 5) {
+    for (int ch = 0; ch < 4; ch++) setAngle(ch, ch % 2 == 0 ? a : 180 - a);
+    delay(30);
+  }
+}
+` },
 };

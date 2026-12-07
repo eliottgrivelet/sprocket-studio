@@ -1645,6 +1645,248 @@ void loop() { delay(100); }`;
     for (const t of ['box', 'wheel', 'motor_bo', 'servo', 'arduino', 'gear', 'plate']) if (CATALOG[t].library) throw new Error(`${t} overwritten`);
     if (dup.length) throw new Error(`duplicate labels: ${dup.join(', ')}`);
   });
+  // ---- Stage 6: parts that use an Arduino library
+  const sim6 = async (objs, conns, code, seconds = 0.6, terrain = 'flat', each) => {
+    const c = rig(objs, conns, '');
+    c.electronics.code = code; c.settings = { terrain };
+    const r = await runSim(c, seconds, each);
+    const out = { serial: r.serial, lines: r.serial.trim().split('\n').map((s) => s.trim()), errors: r.errors, sim: r.sim };
+    r.done();
+    if (out.errors.length) throw new Error(out.errors.join('; '));
+    return out;
+  };
+  const wall = () => newObject('box', { id: 'W', position: V(0, 0.05, 0.31), params: { x: 0.3, y: 0.1, z: 0.02 }, fixed: true }); // near face at z = 0.30
+  const I2C = { SDA: 18, SCL: 19 };
+  await test('library sims: VL53L0X readRangeSingleMillimeters matches the wall distance', async () => {
+    const r = await sim6([newObject('vl53l0x', { id: 'T', position: V(0, 0.05, 0), fixed: true }), wall()], { T: I2C }, `#include <Wire.h>
+#include <VL53L0X.h>
+VL53L0X tof;
+void setup() { Serial.begin(9600); Wire.begin(); tof.setTimeout(500); if (!tof.init()) { Serial.println("no sensor"); while (1) {} } }
+void loop() { Serial.println(tof.readRangeSingleMillimeters()); delay(50); }`);
+    const mm = +r.lines.at(-1);
+    if (!(Math.abs(mm - 300) < 15)) throw new Error(`read ${r.lines.slice(-3)}`);
+    return `${mm} mm (wall at 300)`;
+  });
+  await test('library sims: VL53L0X init fails when it is not on the I2C pins', async () => {
+    const r = await sim6([newObject('vl53l0x', { id: 'T', position: V(0, 0.05, 0), fixed: true })], { T: { SDA: 2, SCL: 3 } }, `#include <VL53L0X.h>
+VL53L0X tof;
+void setup() { Serial.begin(9600); if (!tof.init()) Serial.println("no sensor"); }
+void loop() { delay(50); }`, 0.2);
+    if (!r.serial.includes('no sensor')) throw new Error(r.serial);
+    return 'init() false';
+  });
+  await test('library sims: Sharp IR analog voltage gives the wall distance', async () => {
+    const r = await sim6([newObject('sharp_ir', { id: 'S', position: V(0, 0.05, 0), fixed: true }), wall()], { S: { OUT: 14 } }, `void setup() { Serial.begin(9600); }
+void loop() { float v = analogRead(A0) * 5.0 / 1023.0; Serial.println(29.988 * pow(v, -1.173)); delay(50); }`);
+    const cm = +r.lines.at(-1);
+    if (!(Math.abs(cm - 30) < 3)) throw new Error(`read ${r.lines.slice(-3)}`);
+    return `${cm} cm (wall at 30)`;
+  });
+  await test('library sims: TF-Luna frames over SoftwareSerial give the distance', async () => {
+    const r = await sim6([newObject('tf_luna', { id: 'L', position: V(0, 0.05, 0), fixed: true }), wall()], { L: { TX: 10, RX: 11 } }, `#include <SoftwareSerial.h>
+SoftwareSerial lidar(10, 11);
+void setup() { Serial.begin(9600); lidar.begin(115200); }
+void loop() {
+  if (lidar.available() >= 9) {
+    if (lidar.read() == 0x59 && lidar.read() == 0x59) {
+      int lo = lidar.read(), hi = lidar.read();
+      for (int i = 0; i < 5; i++) lidar.read();
+      Serial.println(lo + hi * 256);
+    }
+  }
+}`);
+    const cm = +r.lines.at(-1);
+    if (!(Math.abs(cm - 30) < 2)) throw new Error(`read ${r.lines.slice(-3)}`);
+    return `${cm} cm`;
+  });
+  await test('library sims: HX711 + load cell weighs what sits on it', async () => {
+    const r = await sim6([newObject('plate', { id: 'T', position: V(0, 0.003, 0), params: { x: 0.1, y: 0.006, z: 0.06 }, fixed: true }),
+      newObject('load_cell', { id: 'C', position: V(0, 0.0125, 0), fixed: true }), newObject('hx711', { id: 'H', position: V(0.1, 0.01, 0.1), props: { cell: 'C' } }),
+      newObject('box', { id: 'B', position: V(0, 0.1, 0), params: { x: 0.02, y: 0.02, z: 0.02 }, mass: 0.5 })], { H: { DT: 2, SCK: 3 } }, `#include <HX711.h>
+HX711 scale;
+void setup() { Serial.begin(9600); scale.begin(2, 3); scale.set_scale(420.0); scale.tare(1); } // zeroed before the box lands
+void loop() { Serial.println(scale.get_units(5), 0); delay(100); }`, 2.5);
+    const g = +r.lines.at(-1);
+    if (!(Math.abs(g - 500) < 25)) throw new Error(`read ${r.lines.slice(-3)}`);
+    return `${g} g (0.5 kg on it)`;
+  });
+  await test('library sims: TCS34725 sees the colour of the part under it', async () => {
+    const read = async (color) => {
+      const r = await sim6([newObject('tcs34725', { id: 'S', position: V(0, 0.03, 0), rotation: V(90, 0, 0), fixed: true }),
+        newObject('box', { id: 'P', position: V(0, 0.005, 0), params: { x: 0.05, y: 0.01, z: 0.05 }, color, fixed: true })], { S: I2C }, `#include <Wire.h>
+#include <Adafruit_TCS34725.h>
+Adafruit_TCS34725 tcs = Adafruit_TCS34725(TCS34725_INTEGRATIONTIME_50MS, TCS34725_GAIN_4X);
+void setup() { Serial.begin(9600); if (!tcs.begin()) Serial.println("none"); }
+void loop() { uint16_t r, g, b, c; tcs.getRawData(&r, &g, &b, &c); Serial.print(r); Serial.print(" "); Serial.print(g); Serial.print(" "); Serial.print(b); Serial.print(" "); Serial.println(c); delay(60); }`, 0.4);
+      return r.lines.at(-1).split(' ').map(Number);
+    };
+    const red = await read('#dc2626'), blue = await read('#2563eb');
+    if (!(red[0] > red[1] * 2 && red[0] > red[2] * 2 && blue[2] > blue[0] * 2 && blue[3] > 0)) throw new Error(`red ${red} blue ${blue}`);
+    return `red ${red}, blue ${blue}`;
+  });
+  await test('library sims: TinyGPS++ location moves as the robot drives', async () => {
+    const c = EXAMPLES.avoider().content;
+    c.objects = c.objects.filter((o) => o.type !== 'ultrasonic');
+    c.objects.push(newObject('neo6m', { id: 'G', position: V(0, 0.054, -0.05) }));
+    c.electronics.connections = { ...c.electronics.connections, G: { TX: 4, RX: 3 } };
+    delete c.electronics.connections.oa_us;
+    c.settings = { terrain: 'flat' };
+    c.electronics.code = `#include <TinyGPSPlus.h>
+#include <SoftwareSerial.h>
+TinyGPSPlus gps;
+SoftwareSerial ss(4, 3);
+void setup() { Serial.begin(9600); ss.begin(9600); analogWrite(5, 200); analogWrite(9, 200); }
+void loop() {
+  while (ss.available()) gps.encode(ss.read());
+  if (gps.location.isUpdated()) { Serial.print(gps.location.lat(), 7); Serial.print(" "); Serial.print(gps.location.lng(), 7); Serial.print(" "); Serial.println(gps.satellites.value()); }
+}`;
+    const r = await runSim(c, 4.2);
+    const lines = r.serial.trim().split('\n').map((s) => s.trim().split(' ').map(Number)); const errors = r.errors;
+    const z = r.sim.parts.get('G').group.getWorldPosition(new THREE.Vector3()).z; r.done();
+    if (errors.length) throw new Error(errors.join('; '));
+    if (lines.length < 3) throw new Error(`only ${lines.length} fixes`);
+    const dLat = lines.at(-1)[0] - lines[0][0];
+    if (!(dLat < -0.000004 && lines.at(-1)[2] >= 4)) throw new Error(`lat moved ${dLat} (robot went ${z.toFixed(2)} m south), ${lines.map((l) => l.join(' ')).join(' | ')}`);
+    return `${lines.length} fixes, lat ${lines[0][0]} -> ${lines.at(-1)[0]}`;
+  });
+  await test('library sims: QMC5883L azimuth follows which way the part faces', async () => {
+    const az = async (deg) => +(await sim6([newObject('qmc5883l', { id: 'Q', position: V(0, 0.05, 0), rotation: V(0, deg, 0), fixed: true })], { Q: I2C }, `#include <QMC5883LCompass.h>
+QMC5883LCompass compass;
+void setup() { Serial.begin(9600); compass.init(); }
+void loop() { compass.read(); Serial.println(compass.getAzimuth()); delay(50); }`, 0.3)).lines.at(-1);
+    const south = await az(0), east = await az(90), north = await az(180);
+    const near = (a, b) => Math.abs(((a - b + 540) % 360) - 180) < 4;
+    if (!(near(south, 180) && near(east, 90) && near(north, 0))) throw new Error(`facing +Z ${south}, +X ${east}, -Z ${north}`);
+    return `+Z (south) ${south}°, +X (east) ${east}°, -Z (north) ${north}°`;
+  });
+  await test('library sims: BMP280 pressure drops with height', async () => {
+    const alt = async (y) => (await sim6([newObject('bmp280', { id: 'B', position: V(0, y, 0), fixed: true })], { B: I2C }, `#include <Adafruit_BMP280.h>
+Adafruit_BMP280 bmp;
+void setup() { Serial.begin(9600); if (!bmp.begin(0x76)) Serial.println("none"); }
+void loop() { Serial.print(bmp.readPressure()); Serial.print(" "); Serial.print(bmp.readAltitude(1013.25)); Serial.print(" "); Serial.println(bmp.readTemperature()); delay(50); }`, 0.3)).lines.at(-1).split(' ').map(Number);
+    const lo = await alt(0.05), hi = await alt(8);
+    if (!(Math.abs(lo[0] - 101325) < 60 && Math.abs(hi[1] - lo[1] - 8) < 1 && lo[2] > 15 && lo[2] < 30)) throw new Error(`low ${lo}, high ${hi}`);
+    return `${lo[0]} Pa at the floor, +${(hi[1] - lo[1]).toFixed(1)} m altitude 8 m up, ${lo[2]} °C`;
+  });
+  await test('library sims: DHT22 reads the room, nan when the pin is wrong', async () => {
+    const code = (pin) => `#include <DHT.h>
+DHT dht(${pin}, DHT22);
+void setup() { Serial.begin(9600); dht.begin(); }
+void loop() { float t = dht.readTemperature(), h = dht.readHumidity(); if (isnan(t)) Serial.println("fail"); else { Serial.print(t); Serial.print(" "); Serial.println(h); } delay(2100); }`;
+    const ok = (await sim6([newObject('dht22', { id: 'D', position: V(0, 0.01, 0) })], { D: { DATA: 7 } }, code(7), 2.5)).lines.at(-1).split(' ').map(Number);
+    const bad = (await sim6([newObject('dht22', { id: 'D', position: V(0, 0.01, 0) })], { D: { DATA: 7 } }, code(6), 2.5)).lines.at(-1);
+    if (!(ok[0] > 15 && ok[0] < 30 && ok[1] > 20 && ok[1] < 80 && bad === 'fail')) throw new Error(`right pin ${ok}, wrong pin ${bad}`);
+    return `${ok[0]} °C ${ok[1]} %; wrong pin -> nan`;
+  });
+  await test('library sims: LiquidCrystal_I2C print shows on the LCD model', async () => {
+    const r = await sim6([newObject('lcd1602', { id: 'L', position: V(0, 0.01, 0) })], { L: I2C }, `#include <LiquidCrystal_I2C.h>
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+void setup() { lcd.init(); lcd.backlight(); lcd.print("Hello"); lcd.setCursor(3, 1); lcd.print(42); lcd.print(" "); lcd.print(3.14159); }
+void loop() { delay(100); }`, 0.2);
+    const st = r.sim.hw.lcds.get('L');
+    if (st?.rows[0] !== 'Hello           ' || st.rows[1] !== '   42 3.14      ' || !st.backlight) throw new Error(JSON.stringify(st?.rows));
+    if (!r.sim.parts.get('L').lcd) throw new Error('nothing painted on the model');
+    return st.rows.map((s) => `[${s}]`).join(' ');
+  });
+  await test('library sims: TM1637 shows numbers and the colon', async () => {
+    const r = await sim6([newObject('tm1637', { id: 'T', position: V(0, 0.01, 0) })], { T: { CLK: 2, DIO: 3 } }, `#include <TM1637Display.h>
+TM1637Display display(2, 3);
+void setup() { display.setBrightness(7); display.showNumberDecEx(1230, 0b01000000, false); }
+void loop() { delay(100); }`, 0.2);
+    const st = r.sim.hw.tm1637s.get('T');
+    if (st?.text !== '1230' || !st.colon) throw new Error(JSON.stringify(st));
+    const r2 = await sim6([newObject('tm1637', { id: 'T', position: V(0, 0.01, 0) })], { T: { CLK: 2, DIO: 3 } }, `#include <TM1637Display.h>
+TM1637Display display(2, 3);
+void setup() { display.setBrightness(7); display.showNumberDec(7, true); }
+void loop() { delay(100); }`, 0.2);
+    if (r2.sim.hw.tm1637s.get('T')?.text !== '0007') throw new Error(JSON.stringify(r2.sim.hw.tm1637s.get('T')));
+    return '12:30 and 0007';
+  });
+  await test('library sims: PCA9685 channel pulses move the servo it drives', async () => {
+    const r = await sim6([newObject('pca9685', { id: 'P', position: V(0.1, 0.01, 0.1), props: { ch0: 'S' } }), newObject('servo_mg996r', { id: 'S', position: V(0, 0.1, 0), fixed: true })], { P: I2C }, `#include <Wire.h>
+#include <Adafruit_PWMServoDriver.h>
+Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver();
+void setup() { pwm.begin(); pwm.setPWMFreq(50); pwm.writeMicroseconds(0, 2000); }
+void loop() { delay(100); }`, 1);
+    const want = ((2000 - 544) * 180) / (2400 - 544);
+    const got = r.sim.hw.servoAngle(r.sim.content.objects.find((o) => o.id === 'S'));
+    if (!(Math.abs(got - want) < 1)) throw new Error(`servo at ${got}, want ${want.toFixed(1)}`);
+    return `2000 µs on channel 0 -> ${got.toFixed(1)}°`;
+  });
+  await test('Blockly: sensor readings, LCD, 4-digit display and PCA9685 servos generate code that runs', async () => {
+    const num = (n) => ({ shadow: { type: 'math_number', fields: { NUM: n } } });
+    const meas = (v) => ({ block: { type: 'sensor_measure', fields: { C: v } } });
+    const I2 = { SDA: 18, SCL: 19 };
+    const objs = [newObject('arduino', { id: 'U', position: V(0.3, 0.01, 0.3), fixed: true }),
+      newObject('vl53l0x', { id: 'T', name: 'ToF', position: V(0, 0.05, 0), fixed: true }), wall(),
+      newObject('lcd1602', { id: 'L', name: 'Screen', position: V(-0.2, 0.01, -0.2) }), newObject('tm1637', { id: 'D', name: 'Digits', position: V(-0.3, 0.01, 0) }),
+      newObject('pca9685', { id: 'P', position: V(0.2, 0.01, -0.2), props: { ch3: 'S' } }), newObject('servo_sg90', { id: 'S', name: 'Arm', position: V(0.2, 0.1, 0), fixed: true }),
+      newObject('dht22', { id: 'H', name: 'Room', position: V(-0.3, 0.01, 0.2) }), newObject('sharp_ir', { id: 'R', name: 'IR', position: V(0.4, 0.05, -0.3) }),
+      newObject('tf_luna', { id: 'F', name: 'Lidar', position: V(0.5, 0.05, -0.3) }), newObject('load_cell', { id: 'C', position: V(0.6, 0.02, 0) }),
+      newObject('hx711', { id: 'X', name: 'Scale', position: V(0.6, 0.01, 0.2), props: { cell: 'C' } }), newObject('tcs34725', { id: 'K', name: 'Colour', position: V(-0.5, 0.05, 0) }),
+      newObject('neo6m', { id: 'G', name: 'GPS', position: V(-0.5, 0.01, 0.3) }), newObject('qmc5883l', { id: 'Q', name: 'Compass', position: V(-0.5, 0.01, -0.3) }),
+      newObject('bmp280', { id: 'B', name: 'Baro', position: V(0.5, 0.01, 0.4) })];
+    const prints = ['R|cm', 'F|cm', 'X|g', 'K|red', 'G|north', 'G|east', 'G|sats', 'Q|heading', 'B|pressure', 'B|altitude', 'H|humidity'];
+    let chain = { block: { type: 'servo_write', fields: { C: 'S' }, inputs: { ANGLE: num(45) } } };
+    for (const p of prints.reverse()) chain = { block: { type: 'serial_print', inputs: { V: meas(p) }, next: chain } };
+    const content = { objects: objs, settings: { terrain: 'flat' },
+      electronics: { controller: 'U', codeMode: 'blocks', connections: { T: I2, L: I2, D: { CLK: 2, DIO: 3 }, P: I2, H: { DATA: 7 }, R: { OUT: 14 }, F: { TX: 10, RX: 11 }, X: { DT: 8, SCK: 9 }, K: I2, G: { TX: 4, RX: 5 }, Q: I2, B: I2 },
+        blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'arduino_program', x: 10, y: 10, inputs: { LOOP: { block: {
+          type: 'lcd_show', fields: { C: 'L', ROW: '0' }, inputs: { V: meas('T|cm') },
+          next: { block: { type: 'digits_show', fields: { C: 'D' }, inputs: { V: meas('H|temp') }, next: chain } } } } } }] } } } };
+    ensureElectronics(content);
+    const host = document.createElement('div'); host.style.cssText = 'width:600px;height:400px'; document.body.append(host);
+    const { mountBlocks } = await import('../js/editor/blocks.js');
+    const code = await new Promise((res) => { mountBlocks(host, { content, onChange: (c) => res(c) }); });
+    host.remove();
+    const e = check(code);
+    if (e) throw new Error(`${e.message}\n${code}`);
+    for (const want of ['#include <VL53L0X.h>', '#include <LiquidCrystal_I2C.h>', '#include <TM1637Display.h>', '#include <Adafruit_PWMServoDriver.h>', 'pwm_P.setPWMFreq(50);', 'pwm_P.writeMicroseconds(3, '])
+      if (!code.includes(want)) throw new Error(`missing "${want}" in\n${code}`);
+    content.electronics.code = code;
+    const r = await runSim(content, 2.5);
+    const lcd = r.sim.hw.lcds.get('L')?.rows[0].trim(), digits = r.sim.hw.tm1637s.get('D')?.text.trim(), arm = r.sim.hw.servoAngle(objs.find((o) => o.id === 'S')), errors = r.errors;
+    r.done();
+    if (errors.length) throw new Error(errors.join('; '));
+    if (!(Math.abs(+lcd - 30) <= 1 && digits === "22" && Math.abs(arm - 45) < 1)) throw new Error(`LCD [${lcd}], digits [${digits}], servo ${arm}`);
+    return `LCD ${lcd} cm, digits ${digits}, servo ${arm.toFixed(1)}°`;
+  });
+  await test('examples: the weather station fills the LCD from the BMP280 and DHT22', async () => {
+    const r = await sim6([newObject('bmp280', { id: 'B', position: V(0, 0.01, 0) }), newObject('dht22', { id: 'H', position: V(0.1, 0.01, 0) }), newObject('lcd1602', { id: 'L', position: V(-0.1, 0.01, 0) })],
+      { B: I2C, L: I2C, H: { DATA: 7 } }, SKETCHES.weather.code, 0.5);
+    const rows = r.sim.hw.lcds.get('L').rows;
+    if (!/^22\.\d C  45 %/.test(rows[0]) || !/^1013\.\d hPa/.test(rows[1])) throw new Error(rows.map((s) => `[${s}]`).join(' '));
+    return rows.map((s) => `[${s}]`).join(' ');
+  });
+  await test('examples: the TF-Luna, GPS, compass, colour and servo-board sketches run', async () => {
+    const out = [];
+    const t = await sim6([newObject('tf_luna', { id: 'F', position: V(0, 0.05, 0), fixed: true }), wall()], { F: { TX: 10, RX: 11 } }, SKETCHES.lidar.code, 0.6);
+    if (!/^(29|30|31) cm, strength \d+$/.test(t.lines.at(-1))) throw new Error(`lidar: ${t.lines.slice(-2)}`);
+    out.push(t.lines.at(-1));
+    const g = await sim6([newObject('neo6m', { id: 'G', position: V(0, 0.01, 0) })], { G: { TX: 4, RX: 3 } }, SKETCHES.gps.code, 2.2);
+    if (!/^51\.47\d+, -0\.0015\d+  satellites 8  from start 0\.00 m$/.test(g.lines.at(-1))) throw new Error(`gps: ${g.lines.slice(-2)}`);
+    out.push(g.lines.at(-1));
+    const c = await sim6([newObject('qmc5883l', { id: 'Q', position: V(0, 0.05, 0), rotation: V(0, 90, 0), fixed: true })], { Q: I2C }, SKETCHES.compass.code, 0.6);
+    if (!/^(8[6-9]|9[0-4]) degrees, facing east$/.test(c.lines.at(-1))) throw new Error(`compass: ${c.lines.slice(-2)}`);
+    out.push(c.lines.at(-1));
+    const k = await sim6([newObject('tcs34725', { id: 'S', position: V(0, 0.03, 0), rotation: V(90, 0, 0), fixed: true }),
+      newObject('box', { id: 'P', position: V(0, 0.005, 0), params: { x: 0.05, y: 0.01, z: 0.05 }, color: '#16a34a', fixed: true })], { S: I2C }, SKETCHES.colour.code, 0.8);
+    if (!k.lines.at(-1).endsWith('-> green')) throw new Error(`colour: ${k.lines.slice(-2)}`);
+    out.push(k.lines.at(-1));
+    const objs = [newObject('pca9685', { id: 'P', position: V(0.1, 0.01, 0.1), props: { ch0: 'A', ch1: 'B' } }),
+      newObject('servo_sg90', { id: 'A', position: V(0, 0.1, 0), fixed: true }), newObject('servo_sg90', { id: 'B', position: V(0.1, 0.1, 0), fixed: true })];
+    const s = await sim6(objs, { P: I2C }, SKETCHES.servoboard.code, 0.9);
+    const a = s.sim.hw.servoAngle(objs[1]), b = s.sim.hw.servoAngle(objs[2]);
+    if (!(a > 100 && Math.abs(a + b - 180) < 2)) throw new Error(`servos ${a} and ${b}`);
+    out.push(`servos ${a.toFixed(0)} and ${b.toFixed(0)}`);
+    return out.join(' | ');
+  });
+  await test('library sims: the Stage 6 parts are wireable, work in Test and have tips', () => {
+    const ids = ['vl53l0x', 'sharp_ir', 'tf_luna', 'hx711', 'load_cell', 'tcs34725', 'neo6m', 'qmc5883l', 'bmp280', 'dht22', 'lcd1602', 'tm1637', 'pca9685'];
+    const bad = ids.filter((id) => !(CATALOG[id] && worksInTest(CATALOG[id]) && CATALOG[id].tip));
+    if (bad.length) throw new Error(bad.join(', '));
+    return `${ids.length} parts`;
+  });
   await test('library: data files stay under 300 KB, 75 KB gzipped', async () => {
     const files = ['index', 'builders', 'materials', ...LIBRARY_FILES];
     let raw = '';

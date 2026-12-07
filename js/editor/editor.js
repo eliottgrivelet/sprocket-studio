@@ -709,9 +709,10 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     fixed.addEventListener('change', () => { o.fixed = fixed.checked; changed(); });
     sec.append(h('div', { class: 'prop' }, 'Anchored', h('label', { class: 'row tiny' }, fixed, 'fixed in place')));
     for (const [key, label, kind, choices] of d.props || []) {
-      if (kind === 'motor') { // driver boards: which motor this one drives
-        const ms = content.objects.filter((m) => choices.includes(motorOf(m)?.kind));
-        const s = h('select', { disabled: ro, 'aria-label': label }, h('option', { value: '' }, ms.length ? '— choose a motor —' : '— add a motor first —'),
+      if (kind === 'motor' || kind === 'part') { // driver boards: which motor this one drives; an HX711: which load cell it reads
+        const ms = content.objects.filter((m) => (kind === 'motor' ? choices.includes(motorOf(m)?.kind) : choices.includes(m.type)));
+        const what = kind === 'motor' ? (choices.includes('servo') ? 'servo' : 'motor') : CATALOG[choices[0]]?.label.toLowerCase() || 'part';
+        const s = h('select', { disabled: ro, 'aria-label': label }, h('option', { value: '' }, ms.length ? `— choose a ${what} —` : `— add a ${what} first —`),
           ...ms.map((m) => h('option', { value: m.id, selected: o.props?.[key] === m.id }, m.name)));
         s.addEventListener('change', () => { o.props = { ...(o.props || {}), [key]: s.value || undefined }; changed(); renderPanels(); });
         sec.append(h('div', { class: 'prop' }, label, s));

@@ -68,7 +68,7 @@ const categoryOf = (group) => LIBRARY_GROUPS.find((g) => g.id === group && g.id 
 
 // Parts that do something in Test (not just sit there and weigh something)
 export function worksInTest(d) {
-  return !!(d && (d.pins?.length || d.motor || d.controller || d.sensor || d.input || d.collider === 'wheel' || d.thrust || d.type === 'caster'));
+  return !!(d && (d.pins?.length || d.sim?.in || d.motor || d.controller || d.sensor || d.input || d.collider === 'wheel' || d.thrust || d.type === 'caster'));
 }
 
 const CHOICE_LABEL = { lead: 'Lead', size: 'Size', length: 'Length', profile: 'Profile', kind: 'Type', material: 'Material', shape: 'Shape', teeth: 'Teeth', bore: 'Bore', seal: 'Seal', form: 'Form', bores: 'Bores', ratio: 'Ratio', voltage: 'Voltage', cells: 'Cells', hand: 'Hand', travel: 'Travel', stroke: 'Stroke', rpm: 'Speed' };
@@ -109,7 +109,7 @@ function toDef(e) {
     specs: (p) => [...(e.specs ? e.specs(p) : []), ...(e.materials || e.material ? [['Material', MATERIALS[matId(p)]?.label]] : [])].filter((r) => r[1] != null && r[1] !== ''),
     detail: e.detail || ((p) => Object.keys(e.opts || {}).map((k) => label(k, p[k])).filter(Boolean).join(', ')),
     needs: e.needs, supplies: e.supplies || [],
-    ...(e.pins ? { pins: e.pins, sim: e.sim || {}, props: e.props } : {}),
+    ...(e.pins ? { pins: e.pins, sim: e.sim || {}, props: e.props } : e.sim ? { sim: e.sim } : {}), // a load cell senses without pins (its HX711 reads it)
     ...(e.motor ? { motor: typeof e.motor === 'function' ? e.motor(params) : e.motor, motorOf: typeof e.motor === 'function' ? e.motor : undefined } : {}),
     // every library wheel rolls and can go on a motor; omni and mecanum rollers grip one way only (physics.js)
     ...(e.kind === 'wheel' ? { collider: 'wheel', attachable: true, grip: ['omni', 'mecanum'].includes(params.kind) ? params.kind : undefined } : {}),

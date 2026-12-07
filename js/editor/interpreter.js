@@ -10,12 +10,13 @@
 //
 // Execution uses generators: delay() yields {sleep: ms} to the simulator, and
 // a statement budget yields {tick} so `while(true){}` can't freeze the page.
+import { LIB_CLASSES, LIB_CONSTS, FLOAT_METHODS, construct as libConstruct, callLib, distanceBetween, courseTo, cardinal } from './libs.js';
 
 const KEYWORDS = new Set(['if', 'else', 'while', 'for', 'do', 'return', 'break', 'continue', 'switch', 'case', 'default', 'sizeof']);
 const TYPE_WORDS = new Set(['void', 'int', 'long', 'short', 'float', 'double', 'char', 'bool', 'boolean', 'byte', 'word', 'String',
   'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'size_t', 'unsigned', 'signed',
   'const', 'static', 'volatile', 'auto', 'constexpr']);
-const CLASSES = new Set(['Servo', 'Stepper', 'Adafruit_SSD1306', 'Adafruit_NeoPixel', 'Adafruit_MPU6050', 'sensors_event_t', 'IRrecv', 'decode_results']);
+const CLASSES = new Set(['Servo', 'Stepper', 'Adafruit_SSD1306', 'Adafruit_NeoPixel', 'Adafruit_MPU6050', 'sensors_event_t', 'IRrecv', 'decode_results', ...LIB_CLASSES]);
 const OPS3 = ['<<=', '>>='];
 const OPS2 = ['++', '--', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '==', '!=', '<=', '>=', '&&', '||', '<<', '>>', '->', '::'];
 const PREC = { '||': 1, '&&': 2, '|': 3, '^': 4, '&': 5, '==': 6, '!=': 6, '<': 7, '>': 7, '<=': 7, '>=': 7, '<<': 8, '>>': 8, '+': 9, '-': 9, '*': 10, '/': 10, '%': 10 };
@@ -361,6 +362,7 @@ function constants(board) {
     MPU6050_BAND_260_HZ: 0, MPU6050_BAND_184_HZ: 1, MPU6050_BAND_94_HZ: 2, MPU6050_BAND_44_HZ: 3, MPU6050_BAND_21_HZ: 4, MPU6050_BAND_10_HZ: 5, MPU6050_BAND_5_HZ: 6,
     SSD1306_SWITCHCAPVCC: 2, SSD1306_EXTERNALVCC: 1, SSD1306_WHITE: 1, SSD1306_BLACK: 0, SSD1306_INVERSE: 2, WHITE: 1, BLACK: 0, INVERSE: 2,
   };
+  Object.assign(c, LIB_CONSTS);
   Object.assign(c, board.analogAliases);
   return c;
 }
@@ -472,6 +474,7 @@ export class Sketch {
           if (!primitive) {
             const args = [];
             if (d.ctor) for (const a of d.ctor) args.push(yield* this.ev(a, scope));
+            else if (d.init?.k === 'Call' && d.init.callee.k === 'Id' && d.init.callee.name === s.type) for (const a of d.init.args) args.push(yield* this.ev(a, scope)); // Foo x = Foo(...)
             scope.define(d.name, { type: s.type, value: this.construct(s.type, args, s) });
             continue;
           }
@@ -566,7 +569,9 @@ export class Sketch {
       for (const p of pins) this.hw.pinMode(p, 1);
       return { __class: 'Stepper', steps, pins, rpm: 0, n: 0 };
     }
-    this.err(`'${type}' does not name a type (only the Servo and Stepper libraries are available)`, node);
+    const lib = libConstruct(type, args, this);
+    if (lib) return lib;
+    this.err(`'${type}' does not name a type (that library isn't in this simulator)`, node);
   }
 
   // ---------- expressions
@@ -594,6 +599,8 @@ export class Sketch {
           if (['abs', 'min', 'max', 'constrain'].includes(e.callee.name)) return e.args.every((a) => this.isInt(a, scope));
         }
         if (e.callee.k === 'Member' && ['toFloat'].includes(e.callee.prop)) return false;
+        if (e.callee.k === 'Member' && FLOAT_METHODS.has(e.callee.prop)) return false;
+        if (e.callee.k === 'Id' && FLOAT_METHODS.has(e.callee.name)) return false;
         return true;
       }
       default: return true;
@@ -822,6 +829,9 @@ export class Sketch {
       case 'fmod': return a[0] % a[1];
       case 'radians': return (a[0] * Math.PI) / 180; case 'degrees': return (a[0] * 180) / Math.PI;
       case 'isnan': return Number.isNaN(a[0]) ? 1 : 0;
+      case 'distanceBetween': return distanceBetween(a[0], a[1], a[2], a[3]); // TinyGPSPlus::distanceBetween
+      case 'courseTo': return courseTo(a[0], a[1], a[2], a[3]);
+      case 'cardinal': return cardinal(a[0]);
       case 'random': if (a.length >= 2) return Math.floor(a[0] + Math.random() * (a[1] - a[0])); need(1); return Math.floor(Math.random() * a[0]);
       case 'randomSeed': return;
       case 'bitRead': return (a[0] >> a[1]) & 1;
@@ -846,6 +856,7 @@ export class Sketch {
     const obj = yield* this.ev(objNode, scope);
     const a = yield* this.args(e, scope);
     const hw = this.hw;
+    if (obj?.__lib) { const r = yield* callLib(this, obj, prop, a, e, scope); if (r !== callLib.NOPE) return r; }
     if (obj?.__class === 'Serial') {
       switch (prop) {
         case 'begin': case 'end': case 'flush': case 'setTimeout': return;
