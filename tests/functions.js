@@ -148,6 +148,34 @@ await test('worker: routes /api/* to the handlers, everything else to static ass
   return 'status ok, assets ok, no Printables proxy';
 });
 
+await test('worker: videos answer Range requests (Safari will not play them otherwise)', async () => {
+  const { default: worker } = await import('../worker/index.js');
+  const bytes = new Uint8Array(1000).map((_, i) => i % 256);
+  let sawRange = false;
+  const env = { ASSETS: { fetch: async (req) => { if (req.headers.get('Range')) sawRange = true; return new Response(bytes, { headers: { 'Content-Type': 'video/mp4', ETag: '"v1"' } }); } } };
+  const get = (range, method = 'GET') => worker.fetch(new Request('https://site.example/assets/trailer.mp4', { method, headers: range ? { Range: range } : {} }), env, {});
+  const full = await get();
+  assert(full.status === 200 && full.headers.get('Accept-Ranges') === 'bytes' && (await full.arrayBuffer()).byteLength === 1000, `full: ${full.status} ${full.headers.get('Accept-Ranges')}`);
+  const first = await get('bytes=0-99');
+  const fb = new Uint8Array(await first.arrayBuffer());
+  assert(first.status === 206 && first.headers.get('Content-Range') === 'bytes 0-99/1000' && fb.length === 100 && fb[99] === 99, `0-99: ${first.status} ${first.headers.get('Content-Range')} ${fb.length}`);
+  assert(first.headers.get('Content-Type') === 'video/mp4' && first.headers.get('Content-Length') === '100', '206 keeps type, sets length');
+  const open = await get('bytes=990-');
+  assert(open.status === 206 && open.headers.get('Content-Range') === 'bytes 990-999/1000' && (await open.arrayBuffer()).byteLength === 10, `990-: ${open.headers.get('Content-Range')}`);
+  const tail = await get('bytes=-10');
+  assert(tail.status === 206 && tail.headers.get('Content-Range') === 'bytes 990-999/1000', `-10: ${tail.headers.get('Content-Range')}`);
+  const past = await get('bytes=900-5000');
+  assert(past.status === 206 && past.headers.get('Content-Range') === 'bytes 900-999/1000', `900-5000: ${past.headers.get('Content-Range')}`);
+  const bad = await get('bytes=1000-1010');
+  assert(bad.status === 416 && bad.headers.get('Content-Range') === 'bytes */1000', `1000-: ${bad.status} ${bad.headers.get('Content-Range')}`);
+  const head = await get('bytes=0-1', 'HEAD');
+  assert(head.status === 206 && head.headers.get('Content-Range') === 'bytes 0-1/1000' && (await head.arrayBuffer()).byteLength === 0, `HEAD: ${head.status}`);
+  assert(!sawRange, 'the asset store is asked for the whole file');
+  const page = await (await worker.fetch(new Request('https://site.example/index.html', { headers: { Range: 'bytes=0-1' } }), { ASSETS: { fetch: async () => new Response('page') } }, {})).text();
+  assert(page === 'page', 'other files go straight to static assets');
+  return '200 full, 206 ranges, 416 past the end';
+});
+
 globalThis.fetch = realFetch;
 const pass = results.filter(Boolean).length;
 document.title = `F ${pass}/${results.length}`;
