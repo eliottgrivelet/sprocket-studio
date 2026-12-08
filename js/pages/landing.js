@@ -1,5 +1,5 @@
 // Home: the cutting mat. A real robot drives on the line track, with its test result
-// taped next to it and the parts it needs; then the five steps, then community builds.
+// taped next to it and the parts it needs; then the five steps, the trailer, then community builds.
 import { h } from '../ui/dom.js';
 import { nav, footer } from '../ui/chrome.js';
 import { currentUser } from '../data/db.js';
@@ -38,6 +38,13 @@ export default function landing({ app }) {
     h('h2', null, 'You’ll need'),
     h('ul', null, ...list.buy.map((r) => h('li', null, `${r.count} × ${lowerFirst(r.label)}${r.detail ? `, ${r.detail}` : ''}`))));
 
+  const asset = (name) => new URL(`../../assets/${name}`, import.meta.url).href;
+  const trailer = h('section', { class: 'home-trailer', 'aria-labelledby': 'trailer-title' },
+    h('h2', { id: 'trailer-title' }, 'Watch the trailer'),
+    h('video', { controls: true, preload: 'none', playsinline: true, poster: asset('trailer-poster.jpg'), width: 1280, height: 720,
+      'aria-label': 'Sprocket Studio trailer: building a robot, wiring it, coding it with blocks and testing it in the simulator (52 seconds, music only)' },
+      h('source', { src: asset('trailer.mp4'), type: 'video/mp4' })));
+
   const community = h('section', { class: 'home-community', hidden: true },
     h('h2', null, 'Built by the community'),
     h('div', { class: 'bench' }));
@@ -59,6 +66,7 @@ export default function landing({ app }) {
           parts)),
       h('ol', { class: 'home-steps' }, ...STEPS.map(([title, text], i) =>
         h('li', null, h('h2', null, h('span', { class: 'n', 'aria-hidden': 'true' }, String(i + 1)), title), h('p', null, text)))),
+      trailer,
       community),
     footer(),
   );
