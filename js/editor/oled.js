@@ -1,6 +1,6 @@
 // SSD1306 128x64 monochrome OLED with the Adafruit_GFX drawing API.
 // The sketch draws into a buffer; display() copies it to the visible screen,
-// exactly as on the real module (forgetting display() shows nothing).
+// like the real module (forgetting display() shows nothing).
 
 // Classic 5x7 GFX font, ASCII 32..126, 5 columns per glyph, bit 0 = top row.
 const FONT = [

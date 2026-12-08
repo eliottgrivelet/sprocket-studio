@@ -1,14 +1,12 @@
-// Local-first stand-in for the original Supabase backend.
-//
-// Original (reverse engineered):
-//   auth: signUp / signInWithPassword / signInWithOAuth(google) / signOut /
-//         resetPasswordForEmail / verifyOtp / updateUser
+// Local mode's database: the same tables and auth calls as the Supabase setup,
+// kept in localStorage.
+//   auth: sign up, sign in, sign out, password reset
 //   tables: projects, project_likes, project_shares, beta_signups
 //   rpc:   get_shared_project(token)
-// Row-level security is emulated in data/projects.js (owner-only writes,
-// private rows visible only to their owner).
+// The access rules (only owners write, private rows only visible to their owner)
+// are checked in data/projects.js.
 //
-// Everything lives in one localStorage key so it syncs across tabs.
+// It's all under one localStorage key so open tabs stay in sync.
 
 const KEY = 'sprocket:db:v1';
 const listeners = new Set();
@@ -102,8 +100,8 @@ const localAuth = {
 
   signOut() { state.session = null; commit(); emit(); },
 
-  // No email server locally: we return the recovery token and the UI shows the link
-  // that the original would have emailed (resetPasswordForEmail -> verifyOtp).
+  // There's no email server locally, so we return the recovery token and the UI
+  // shows the reset link on screen instead of emailing it.
   requestReset(email) {
     email = String(email || '').trim().toLowerCase();
     const u = state.users.find((x) => x.email === email && !x.system);

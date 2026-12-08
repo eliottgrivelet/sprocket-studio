@@ -1,6 +1,6 @@
 // Wiring model + virtual microcontroller.
 //
-// Content format (mirrors the original's `electronics` block):
+// How wiring is saved in a project:
 //   electronics: {
 //     controller: <object id of the arduino/esp32>,
 //     connections: { [componentId]: { [pinName]: controllerPinId } },

@@ -1,6 +1,4 @@
 // /project/$id (owner, editable) and /view/$id (read-only community view).
-// In the original this route hands off to a separate editor origin, passing the
-// Supabase session in the URL hash; here the editor is part of the same app.
 
 import { h, toast } from '../ui/dom.js';
 import { currentUser } from '../data/db.js';

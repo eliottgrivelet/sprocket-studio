@@ -1,8 +1,8 @@
-// Local (this-browser-only) projects backend. Function-for-function mirror of the original projects module:
+// Projects for local mode (stored in this browser only). Same functions as the Supabase version:
 //   listMine, getProject, createProject, updateProject, deleteProject,
 //   markCompleted, reopen, publish, unpublish, listCommunity,
 //   myLikes, like, unlike, fork, getOrCreateShareToken, getSharedProject
-// Row-level security from the original Supabase policies is enforced here.
+// The Supabase access rules are checked here by hand.
 
 import { table, setTable, commit, uuid, now, currentUser, randomToken } from './db.js';
 
@@ -87,7 +87,7 @@ export const reopen = (id) => updateProject(id, { status: 'draft', completed_at:
 export const publish = (id, title) => updateProject(id, title ? { title, is_public: true } : { is_public: true });
 export const unpublish = (id) => updateProject(id, { is_public: false });
 
-// Ordered like the original: likes desc, then newest published.
+// Most liked first, then newest published.
 export function listCommunity({ limit = 120 } = {}) {
   return table('projects').filter((p) => p.is_public)
     .sort((a, b) => (b.likes_count - a.likes_count) || (b.published_at || '').localeCompare(a.published_at || ''))
@@ -110,7 +110,7 @@ export function like(projectId) {
   const u = requireUser();
   const p = table('projects').find((x) => x.id === projectId);
   if (!p || !p.is_public) throw new Error('That build is no longer public.');
-  // unique (project_id, user_id): duplicate insert (23505) is ignored, as in the original.
+  // One like per user per project; liking twice does nothing.
   if (!table('project_likes').some((l) => l.project_id === projectId && l.user_id === u.id)) {
     table('project_likes').push({ project_id: projectId, user_id: u.id, created_at: now() });
     recount(projectId); commit();
@@ -146,7 +146,7 @@ export function getOrCreateShareToken(projectId) {
   return tok;
 }
 
-// SECURITY DEFINER rpc in the original: anyone holding the token can read the project.
+// Anyone with the share token can read the project (a SECURITY DEFINER rpc in Supabase).
 export function getSharedProject(tok) {
   const s = table('project_shares').find((x) => x.token === tok);
   if (!s) return null;

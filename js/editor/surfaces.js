@@ -1,5 +1,5 @@
 // Realistic part surfaces: each material gets its own shine and roughness, and a texture
-// drawn once in the browser (no downloads) — brushed metal, wood grain, carbon weave,
+// drawn once in the browser (no downloads): brushed metal, wood grain, carbon weave,
 // 3D-print layer lines, rubber, foam, circuit board. Textures are shared by every part and
 // laid on in real-world size, so a big plate shows more grain than a small one.
 import * as THREE from 'three';

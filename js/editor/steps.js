@@ -34,7 +34,7 @@ function body(src, name) {
   return src.slice(start, i - 1);
 }
 
-// False for a program that only sets up pins and serial and then does nothing — the blank
+// False for a program that only sets up pins and serial and then does nothing: the blank
 // sketch, or what the Blocks tab generates for its untouched starter block.
 function doesSomething(src) {
   const plain = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');

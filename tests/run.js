@@ -1282,7 +1282,7 @@ await test('account button: first name and initial from any name', async () => {
     for (const [v] of d.paramSchema.find((r) => r[0] === 'size')[3]) { const m = massOf(pick(newObject('hull'), 'size', v)); if (!(m < 2)) out.push(`${v}: ${m.toFixed(1)} kg`); }
     if (out.length) throw new Error(out.join(', '));
   });
-  // ---- Stage 4: simulated parts, pins only
+  // ---- Simulated parts, pins only
   const V = (x, y, z) => ({ x, y, z });
   const rig = (objs, conns, loop, setup = '') => ({ objects: [newObject('arduino', { id: 'U', position: V(0.3, 0.01, 0.3), fixed: true }), ...objs],
     electronics: { controller: 'U', connections: conns, code: `void setup() { Serial.begin(9600); ${setup} }\nvoid loop() { ${loop} delay(50); }` } });
@@ -1435,7 +1435,7 @@ void loop() { int a = digitalRead(2); if (a != last && a == LOW) { if (digitalRe
     if (!(col[0] > 0.95 && col[1] < 0.05 && col[2] < 0.05) || !st.R?.on) throw new Error(`rgb ${col} relay ${st.R?.on} ${r.serial.slice(-60).replace(/"/g, '')}`);
     return 'stick right+down = red, limit pressed = relay on';
   });
-  // ---- Stage 5: motion parts
+  // ---- Motion parts
   // Four gear motors, one per corner, each with a library wheel; right-side motors face the other way (and are inverted).
   const fourWheeler = (wheel, hands = {}) => {
     const objs = [newObject('plate', { id: 'C', position: V(0, 0.044, 0), params: { x: 0.12, y: 0.006, z: 0.16 } }),
@@ -1645,7 +1645,7 @@ void loop() { delay(100); }`;
     for (const t of ['box', 'wheel', 'motor_bo', 'servo', 'arduino', 'gear', 'plate']) if (CATALOG[t].library) throw new Error(`${t} overwritten`);
     if (dup.length) throw new Error(`duplicate labels: ${dup.join(', ')}`);
   });
-  // ---- Stage 6: parts that use an Arduino library
+  // ---- Parts that use an Arduino library
   const sim6 = async (objs, conns, code, seconds = 0.6, terrain = 'flat', each) => {
     const c = rig(objs, conns, '');
     c.electronics.code = code; c.settings = { terrain };

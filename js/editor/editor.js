@@ -270,7 +270,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     if (readOnly || !dirty) return saving;
     clearTimeout(saveTimer);
     if (saving) { saving.then(() => { if (dirty) doSave(); }); return saving; }
-    // Same guard as the original: never overwrite a non-empty project with an empty scene.
+    // Never overwrite a project that has parts with an empty scene.
     const prevCount = project.content?.objects?.length || 0;
     if (!content.objects.length && prevCount > 3 && !confirm('Your robot is empty. Save anyway?')) { setStatus('Not saved', 'error'); return null; }
     setStatus('Saving…');

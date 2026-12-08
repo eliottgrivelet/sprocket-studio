@@ -67,7 +67,7 @@ export function partsListText(list, ts) {
   return lines.join('\n');
 }
 
-// ---- Tools and supplies: not parts of the robot, but what you need to build it.
+// ---- Tools and supplies you need to build the robot, apart from its parts.
 // Consumables (section 2 and 14 of the master list) and workshop tools (section 19).
 export const SUPPLIES = {
   gear_grease: 'Gear grease', bearing_grease: 'Bearing grease', dry_lube: 'Dry PTFE lubricant', chain_lube: 'Chain lubricant', oiler: 'Precision oiler (light machine oil)',

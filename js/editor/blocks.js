@@ -1,6 +1,5 @@
 // Block coding (Blockly) with a Blockly -> Arduino C++ generator.
-// The generated sketch runs through the same interpreter as hand-written code,
-// exactly like the original's "Block Coding" / "C++ Coding" split.
+// The generated sketch runs on the same interpreter as hand-written code.
 
 import { CATALOG, motorOf } from './catalog.js';
 import { boardOf, drivesOf, drivenMotors } from './electronics.js';

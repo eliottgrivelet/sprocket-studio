@@ -1,7 +1,6 @@
 // Rapier-backed simulator.
 //
-// How a build becomes physics (same idea as the original's rigid "bonds" +
-// "joints" + wheel "attach {motorId}" blocks):
+// How a build becomes physics:
 //   1. Parts that touch (AABB overlap) are fused into one rigid body (union-find).
 //   2. A part with `attach.to = <motor/servo id>` gets its own body, joined to
 //      the motor's body by a revolute joint around the motor shaft.

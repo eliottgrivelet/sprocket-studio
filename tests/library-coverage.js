@@ -1,9 +1,9 @@
-// Every item from the user's "Robotics Parts Master List" mapped to where it lives in the editor:
+// Every item on the Robotics Parts Master List, and where it lives in the editor:
 //   'type'            a part
 //   'type:key=value'  a part with that size/option choice
 //   'material:id'     a Material choice (MATERIALS)
 //   'supply:id'       the Tools and supplies list (SUPPLIES / TOOLS in parts-list.js)
-// Checked by tests/run.js ("library coverage: …"). Later stages add their sections here.
+// Checked by tests/run.js ("library coverage: …").
 export const COVERAGE = {
   '1. Frames, chassis and structural materials': [
     ['aluminum sheet', 'material:aluminium'], ['aluminum tooling plate', 'material:aluminium_tooling'], ['mild steel sheet', 'material:steel'],

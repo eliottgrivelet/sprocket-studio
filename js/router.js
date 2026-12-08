@@ -1,8 +1,6 @@
-// Hash router. Mirrors the original route tree:
+// Hash router. Routes:
 //   /  /login  /signup  /forgot-password  /reset-password  /dashboard  /community
 //   /tutorials  /project/$id  /share/$token
-// (In the original, /project/$id hands off to a separate editor origin; here the
-// editor lives in the same app at /project/$id.)
 
 const routes = [];
 let current = null;

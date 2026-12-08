@@ -24,7 +24,7 @@ for s in $SUITES; do
   note=''
   # Headless Edge sometimes stops producing animation frames once the simulator starts, and
   # the page comes back before the suite finished (no "n/m" in the title). Try up to twice
-  # more and say so, with where each attempt stopped, rather than hide it.
+  # more, and report where each attempt stopped.
   tries=1
   while ! echo "$title" | grep -qE '[0-9]+/[0-9]+$' && [ $tries -lt 3 ]; do
     grep -oE "\[$tag\] FAIL[^\"]*" "$PROFILE/err.txt" | sort -u | sed "s/^/   (attempt $tries) /"

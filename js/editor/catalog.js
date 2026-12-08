@@ -1,6 +1,6 @@
 // Part catalog. Units are meters/kg/radians internally; the UI shows cm and degrees.
 //
-// Mirrors the categories found in the original editor bundle:
+// Categories:
 //   CAD primitives (box, sphere, cylinder, cone, torus, wedge/rectprism, csg)
 //   Mechanical (wheel, caster, motor_dc, motor_bo, servo, servo_cr)
 //   Electronics (arduino, esp32, battery, ultrasonic, ir_sensor, led, buzzer, button)

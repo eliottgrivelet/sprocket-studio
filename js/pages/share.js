@@ -1,5 +1,4 @@
 // /share/$token: anyone with the link can view (read-only) and fork.
-// Equivalent of the original's get_shared_project(token) RPC.
 import { h } from '../ui/dom.js';
 import { getSharedProject } from '../data/projects.js';
 import editorPage from './editor-page.js';
