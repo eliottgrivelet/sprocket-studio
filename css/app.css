@@ -508,6 +508,9 @@ h2.h3 { font-size: 1.17em; }
 .home-steps h2 { display: flex; align-items: center; gap: 10px; margin: 0; padding-top: 10px; border-top: 3px solid var(--ink); font-size: 19px; font-stretch: 112%; font-weight: 800; }
 .home-steps .n { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--tape); color: var(--tape-ink); font-size: 14px; }
 .home-steps p { margin: 8px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.home-trailer { margin: 10px 36px 40px; }
+.home-trailer h2 { font-size: 24px; margin: 0 0 14px; }
+.home-trailer video { display: block; width: 100%; max-width: 960px; height: auto; aspect-ratio: 16 / 9; border-radius: 10px; background: #0f201a; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
 .home-community { margin: 10px 36px 50px; }
 .home-community h2 { font-size: 24px; margin: 0 0 14px; }
 @media (prefers-reduced-motion: no-preference) {
@@ -521,6 +524,7 @@ h2.h3 { font-size: 1.17em; }
   .home-shot { margin: 0 6px 0 0; }
   .parts-card { position: relative; left: auto; bottom: auto; margin: -28px 8px 0 auto; width: 200px; transform: rotate(-2deg); }
   .home-steps { grid-template-columns: 1fr 1fr; gap: 22px 18px; margin: 30px 20px 0; }
+  .home-trailer { margin: 20px 20px 30px; }
   .home-community { margin: 20px 20px 40px; }
   .robot-row { grid-template-columns: 1fr; }
 }
