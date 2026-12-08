@@ -150,7 +150,7 @@ The free Supabase plan has no restorable backups, so `.github/workflows/backup.y
 (kept 90 days, downloadable only by you from the repo's **Actions** tab → *Database backup* → a run → *Artifacts*).
 
 1. Supabase → **Project Settings → Database → Connection string** → *Session pooler* (or *Transaction pooler*).
-   It looks like `postgresql://postgres.idlilrdggbwmfzaqworm:[YOUR-PASSWORD]@aws-0-us-west-2.pooler.supabase.com:5432/postgres`.
+   It looks like `postgresql://postgres.<project-ref>:[YOUR-PASSWORD]@aws-0-us-west-2.pooler.supabase.com:5432/postgres`.
    Put in your database password (reset it on the same page if you don't have it).
 2. GitHub → the repo → **Settings → Secrets and variables → Actions → New repository secret**:
    name `SUPABASE_DB_URL`, value = that string.
