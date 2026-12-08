@@ -891,7 +891,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
   }
 
   // ----- SIMULATE
-  let serialEl = null, pinsEl = null, serialBuf = '';
+  let serialEl = null, pinsEl = null, serialBuf = '', serialPending = '', serialFrame = 0;
   const potState = new Map(); // knob positions, kept across sim restarts
   const toggleState = new Map(), stickState = new Map(), knobState = new Map(); // Test-panel inputs for library parts, also kept
   const simIn = (o) => CATALOG[o.type]?.sim?.in;
@@ -992,22 +992,36 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     sendIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') send(); });
     sendIn.addEventListener('keyup', (e) => e.stopPropagation());
     const sendRow = h('div', { class: 'row', style: { marginTop: '6px', gap: '6px' } }, sendIn, eolSel, h('button', { class: 'btn sm', onclick: send }, 'Send'));
-    right.append(h('div', { class: 'sec' }, h('h4', null, 'Serial monitor', h('button', { class: 'btn sm ghost', onclick: () => { serialBuf = ''; serialEl.textContent = ''; } }, 'Clear')), serialEl, sendRow),
+    right.append(h('div', { class: 'sec' }, h('h4', null, 'Serial monitor', h('button', { class: 'btn sm ghost', onclick: () => { serialBuf = ''; serialPending = ''; serialEl.textContent = ''; } }, 'Clear')), serialEl, sendRow),
       h('div', { class: 'sec' }, h('h4', null, 'Tips'), h('div', { class: 'tiny', html:
         'Wheels must be <b>attached</b> to a motor (Design panel) to spin.<br>Touching parts are glued into one rigid body.<br>Sensors look along the part\'s blue (+Z) axis; IR sensors look down.' })));
     serialEl.textContent = serialBuf;
   }
 
+  // Every update re-lays out the whole monitor, so a sketch printing in a loop with no
+  // delay() used to freeze the page. Printed text is collected and shown once per frame
+  // (or after 100 ms if no frame comes), and the monitor keeps only the tail.
   function serialWrite(text, cls) {
     if (!serialEl) return;
-    if (cls) { serialEl.append(h('div', { class: cls }, text)); }
-    else {
-      serialBuf += text;
-      if (serialBuf.length > 20000) serialBuf = serialBuf.slice(-15000);
-      const last = serialEl.lastChild;
-      if (last && last.nodeType === 3) last.textContent += text; else serialEl.append(document.createTextNode(text));
-      if (serialEl.childNodes.length > 400) serialEl.firstChild.remove();
-    }
+    if (cls) { flushSerial(); serialEl.append(h('div', { class: cls }, text)); serialEl.scrollTop = serialEl.scrollHeight; return; }
+    serialBuf += text;
+    if (serialBuf.length > 20000) serialBuf = serialBuf.slice(-15000);
+    serialPending += text;
+    if (serialPending.length > 20000) serialPending = serialPending.slice(-15000);
+    if (!serialFrame) serialFrame = [requestAnimationFrame(flushSerial), setTimeout(flushSerial, 100)];
+  }
+  function flushSerial() {
+    if (serialFrame) { cancelAnimationFrame(serialFrame[0]); clearTimeout(serialFrame[1]); }
+    serialFrame = 0;
+    if (!serialPending || !serialEl) return;
+    const text = serialPending;
+    serialPending = '';
+    const last = serialEl.lastChild;
+    if (last && last.nodeType === 3) {
+      const all = last.textContent + text;
+      last.textContent = all.length > 20000 ? all.slice(-15000) : all;
+    } else serialEl.append(document.createTextNode(text));
+    if (serialEl.childNodes.length > 400) serialEl.firstChild.remove();
     serialEl.scrollTop = serialEl.scrollHeight;
   }
 
@@ -1039,7 +1053,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     for (const o of content.objects) view.setTransform(o);
     rebuildAll();
   }
-  async function restartSim() { stopSim(); serialBuf = ''; if (serialEl) serialEl.textContent = ''; simPaused = false; renderPanels(); await startSim(); }
+  async function restartSim() { stopSim(); serialBuf = ''; serialPending = ''; if (serialEl) serialEl.textContent = ''; simPaused = false; renderPanels(); await startSim(); }
 
   // per-frame sim hook
   let pinsT = 0;
@@ -1080,7 +1094,7 @@ export async function mountEditor(root, { project, readOnly = false, save, onExi
     view.select(m === 'sim' ? [] : sel, { gizmo: m === 'build' && !readOnly });
     if (m !== 'wiring' && m !== 'code') view.drawWires([]);
     renderPanels();
-    if (m === 'sim') { doSave(); serialBuf = ''; simPaused = false; await startSim(); }
+    if (m === 'sim') { doSave(); serialBuf = ''; serialPending = ''; simPaused = false; await startSim(); }
   }
 
   // ------------------------------------------------------------------ keyboard

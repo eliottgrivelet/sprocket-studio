@@ -299,6 +299,34 @@ await step('terrain + world switch restarts sim', async () => {
   await until(() => $('.serial')?.textContent.includes('obstacle room'), 8000, 'obstacle room restart');
   if ($$('.ed-left select option').some((o) => o.value === 'arena')) throw new Error('battle arena still offered');
 });
+await step('printing with no delay() updates the serial monitor once a frame, with a size cap', async () => {
+  // Every update re-lays out the whole monitor, so one per print froze the page once it held a lot of text.
+  await click('.modes button', 'Code', { wait: 300 });
+  const ta = await until(() => $('.code-stack textarea'));
+  ta.value = 'void setup(){ Serial.begin(9600); pinMode(LED_BUILTIN, OUTPUT); }\nvoid loop(){ Serial.println("hello, as fast as it goes ' + 'x'.repeat(200) + '"); digitalWrite(LED_BUILTIN, HIGH); }';
+  ta.dispatchEvent(new Event('input'));
+  await click('.modes button', 'Test', { wait: 300 });
+  let frames = 0, counting = true;
+  const count = () => { frames++; if (counting) requestAnimationFrame(count); };
+  requestAnimationFrame(count);
+  const shown = await untilFrames(() => $('.serial')?.textContent.includes('as fast as it goes'), 300, 'flood printing')
+    .catch((e) => { if (frames < 10) return null; throw e; });
+  counting = false;
+  if (!shown) return `skipped: headless Edge produced only ${frames} frames, so the sketch never ran`;
+  let changes = 0, worst = 0;
+  const mo = new MutationObserver((records) => { changes += records.length; });
+  mo.observe($('.serial'), { childList: true, characterData: true, subtree: true });
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 250); }); // headless Edge can stop producing frames
+    await Promise.resolve(); // let the observer report this frame's changes
+    worst = Math.max(worst, changes); changes = 0;
+  }
+  mo.disconnect();
+  const len = $('.serial').textContent.length;
+  if (worst > 3) throw new Error(`serial monitor changed ${worst} times in one frame`);
+  if (len > 25000) throw new Error(`serial monitor holds ${len} characters`);
+  return `at most ${worst} changes a frame, ${len} characters shown`;
+});
 await step('back to build restores scene; autosave stored content + thumbnail', async () => {
   await click('.modes button', 'Build', { wait: 300 });
   await until(() => $$('.olist > div').length >= 6, 3000, 'objects back');
