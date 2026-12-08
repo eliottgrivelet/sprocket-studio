@@ -5,6 +5,7 @@
 //   /js/config.js                          -> public config from the Worker's
 //                                             runtime variables (dashboard → Settings →
 //                                             Variables and secrets)
+//   /assets/trailer.mp4                    -> the video, with Range support for Safari
 // Everything else falls through to the static files.
 
 import { onRequest as thingiverse } from '../functions/api/thingiverse/[[path]].js';
@@ -45,6 +46,31 @@ export default {
         waitUntil: (p) => ctx.waitUntil(p),
       });
     }
+    if (url.pathname.endsWith('.mp4')) return videoRange(request, env);
     return env.ASSETS.fetch(request);
   },
 };
+
+// Static assets ignore Range headers, and Safari won't play a video without them.
+// Fetch the whole file and send back the part that was asked for.
+export async function videoRange(request, env) {
+  const res = await env.ASSETS.fetch(new Request(request.url, { method: 'GET' }));
+  if (!res.ok) return res;
+  const headers = new Headers(res.headers);
+  headers.set('Accept-Ranges', 'bytes');
+  const head = request.method === 'HEAD';
+  const m = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '');
+  if (!m || (!m[1] && !m[2])) return new Response(head ? null : res.body, { status: 200, headers });
+  const buf = await res.arrayBuffer(), size = buf.byteLength;
+  let start, end;
+  if (!m[1]) { start = Math.max(0, size - Number(m[2])); end = size - 1; } // bytes=-N: the last N bytes
+  else { start = Number(m[1]); end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; }
+  if (start >= size || start > end) {
+    headers.set('Content-Range', `bytes */${size}`);
+    headers.delete('Content-Length');
+    return new Response(null, { status: 416, headers });
+  }
+  headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+  headers.set('Content-Length', String(end - start + 1));
+  return new Response(head ? null : buf.slice(start, end + 1), { status: 206, headers });
+}
