@@ -2,7 +2,7 @@
 
 Build a robot in your browser, wire it to an Arduino or ESP32, program it with blocks or C++, and drive it around a physics sim before you build the real one.
 
-Live at https://sprocket-studio.com.
+Live at https://sprocket-studio.com. Why I built it and how it works: https://portfolio.eliott-grivelet.workers.dev/projects/sprocket-studio/
 
 ## Running it locally
 
